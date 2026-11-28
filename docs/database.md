@@ -86,6 +86,8 @@ The profile's version is shown in Settings → About.
 | 38 | critical_implant_sets | `critical_implant_sets` |
 | 39 | plan_roster_visibility | `skill_plans.show_on_roster` |
 | 40 | sde_skill_descriptions | `sde_skill_descriptions` |
+| 41 | tag_skill_rules | `tag_skill_rules`, `tag_rule_opt_outs` |
+| 42 | esi_bridge | `bridge_registrations`, `bridge_grants`, `characters.auth_source` |
 
 ## Schema reference
 
@@ -101,6 +103,14 @@ The profile's version is shown in Settings → About.
   `refresh_token_encrypted` (BLOB, safeStorage-encrypted), `scopes` (space-separated
   grant recorded at login), cached `access_token` + `access_expires_at`, and
   `invalid_at` (set when SSO rejects the refresh token → "login expired" UI state).
+  `getInvalidTokenIds` only counts characters whose `auth_source` is `sso`.
+- **`characters.auth_source`** — `'sso' | 'bridge'`: whether the character reads ESI
+  with its own token or through ESI Bridge (see [esi.md](esi.md#esi-bridge-esibridgets-esibridgeprotocolts-authbridgestorets-servicesbridgeservicets)).
+- **`bridge_registrations`** — one ESI Bridge API key per bridge address (`base_url`
+  PK, `api_key_encrypted` BLOB via safeStorage, `application_id`, `registered_at`).
+- **`bridge_grants`** — `(character_id PK → characters ON DELETE CASCADE, scopes,
+  checked_at)`: the last-read `GET /api/grants` for tracked characters. A missing
+  row means "no access" and stops that bridge character's sync before any request.
 
 ### Character state (from ESI)
 
@@ -238,6 +248,14 @@ Sync writes use a replace-all-rows-in-a-transaction pattern (`replaceSkills`,
   Tag names are unique case-insensitively (`idx_tags_name` on `name COLLATE NOCASE`).
   See the Organization model section of [CLAUDE.md](../CLAUDE.md#organization-model) for
   why groups and tags are deliberately separate concepts.
+- **`tag_skill_rules`** — `(tag_id, skill_type_id, min_level 1..5)`: a tag's
+  auto-assign rules. A character whose trained levels meet every rule of a tag is
+  added to `character_tags` (one `INSERT … SELECT … HAVING COUNT(*)` in
+  `applyTagSkillRules`), on rule save and after each character sync. Rules only add.
+- **`tag_rule_opt_outs`** — `(tag_id, character_id)`: rule-matched characters the user
+  untagged by hand, skipped by `applyTagSkillRules`. Written by the remove-member calls
+  only while the tag has rules; cleared by the add-member calls. Both tables cascade
+  away with the tag (and opt-outs with the character).
 
 ### Content the user imports
 

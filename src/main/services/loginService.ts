@@ -3,6 +3,7 @@ import { LoginCancelledError, startLogin } from '../auth/esi-oauth';
 import { grantedScopes } from '../auth/token-store';
 import { OPTIONAL_ESI_SCOPES } from '../config';
 import { getCharacter } from '../db/repositories/characters';
+import { setAuthSource } from '../db/repositories/bridge';
 import { syncCharacter } from './characterSync';
 
 /**
@@ -21,8 +22,8 @@ export interface LoginOptions {
    * own; `onSynced` fires when it has. For back-to-back sign-ins.
    */
   deferSync?: boolean;
-  /** Called after a deferred sync ends, successful or not. */
-  onSynced?: () => void;
+  /** Called with the signed-in character after a deferred sync ends, successful or not. */
+  onSynced?: (characterId: number) => void;
 }
 
 async function signIn(extraScopes: readonly string[], options: LoginOptions): Promise<LoginResult> {
@@ -33,6 +34,9 @@ async function signIn(extraScopes: readonly string[], options: LoginOptions): Pr
     if (err instanceof LoginCancelledError) return { outcome: 'cancelled' };
     throw err;
   }
+  // Signing in through SSO is choosing SSO: a character that was reading ESI
+  // through the bridge goes back to its own, freshly issued login.
+  setAuthSource([character.id], 'sso');
 
   const firstSync = syncCharacter(character.id).catch((err: unknown) => {
     console.warn(
@@ -40,7 +44,7 @@ async function signIn(extraScopes: readonly string[], options: LoginOptions): Pr
       err,
     );
   });
-  if (options.deferSync) void firstSync.then(() => options.onSynced?.());
+  if (options.deferSync) void firstSync.then(() => options.onSynced?.(character.id));
   else await firstSync;
 
   return { outcome: 'signed-in', character };

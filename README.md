@@ -10,7 +10,7 @@ there is no server, no account, and nothing is uploaded anywhere.
 
 - **Windows / macOS / Linux** — Electron; Windows is the primary target.
 - **Free, open source (MIT)**, unofficial and not affiliated with CCP.
-- **Version 0.6.0** — usable day to day, still pre-release. A Windows installer and a
+- **Version 0.8.0** — usable day to day, still pre-release. A Windows installer and a
   macOS DMG are on [Releases](https://github.com/Anemone221/MCO/releases); see
   [Install](#install) for the first-launch step each one needs, or build it from source
   (below).
@@ -103,6 +103,11 @@ on the *character*, never on a group, because a capability travels with the char
 matter which group it's in. Assign them from this page, by right-clicking a character
 anywhere it's listed, or in bulk from a fit's "Can fly fully" section.
 
+A tag can also assign itself. Give it **skill rules** (say, Cynosural Field Theory V)
+and every character that meets all of them gets the tag now, and again whenever a
+sync finds that someone has finished the training. Rules only ever add the tag. If you
+untag a matching character by hand, it stays untagged.
+
 ### Location
 Where everyone is: system (color-coded high/low/null), region, docked status, ship, and
 how stale the data is. Characters online right now carry a green dot and are re-read
@@ -121,6 +126,10 @@ Tick **Jump clones** and the ranking counts each character's jump clones too: a 
 two jumps out beats flying thirty. Each row shows which clone it would go through and
 how long is left on that character's clone-jump cooldown — a clone jump arrives in a
 pod, so it only helps where a cyno ship is already stationed.
+
+Each system card has a **+ Group** button. It adds everyone in that card, as filtered,
+to an existing group or to a new one, so "every cyno alt in Jita" becomes a group in
+one step.
 
 ### Fits — *"how many of my characters can fly this?"*
 Paste an EFT fit (`[Hull, Fit name]` plus module lines; charges, `xN` quantities and
@@ -258,7 +267,7 @@ dismissed warning stays gone — the next sweep won't raise it again.
 Sync status (per-character freshness, next due, scheduler state, "Sync all now"),
 background-sync preferences (including the live tracking of online characters — on by
 default, one switch to turn off), a theme picker (dark, holo, light, void, amber), **demo
-mode**, log export, and database backup.
+mode**, the **ESI Bridge** connection, log export, and database backup.
 
 > **Demo mode** swaps character names, account labels, place names, ship names and
 > portraits for stable made-up equivalents so you can screenshot or stream MCO without
@@ -276,6 +285,12 @@ clicking **Add character**, which opens EVE's own SSO login in your system brows
 MCO never sees your password. Each character is its own token; there's no "log in as
 user", which is exactly why account mapping is manual.
 
+If you already run [ESI Bridge](https://github.com/BOS-Development/esi-bridge), a local
+proxy that holds your characters' tokens for every tool on the machine, MCO can read
+through it instead. You choose this per character in Settings → ESI Bridge, and you
+approve access in the bridge's own window. Characters you don't move to the bridge
+keep their own MCO login.
+
 Syncing is **cache-driven, not clock-driven**: a character is due for a refresh when ESI's
 own `Expires` header on its skills response says so, and an hourly sweep picks up whoever
 is due. That keeps 90 characters polite to CCP's servers by construction. A tray-only
@@ -289,9 +304,9 @@ prompts you. Fit and plan analysis need it. It also **checks for newer builds**:
 patches in ships and skills between MCO releases, and the banner offers the re-import that
 picks them up — no app update required.
 
-> **Upgrading to 0.6.0:** the banner asks for one SDE re-import, which adds skill descriptions to
-> the plan creator's info card. Until then the card works, minus the description, and
-> says so. No new ESI scopes — characters don't need re-adding.
+> **Upgrading to 0.8.0:** two database migrations run on first launch (tag skill rules,
+> ESI Bridge). MCO takes a snapshot first, and Settings → Backup can restore it. No new
+> ESI scopes and no SDE re-import, so characters don't need re-adding.
 
 ---
 

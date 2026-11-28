@@ -1,5 +1,7 @@
 import type { NotificationKind, NotificationPreferences } from './notifications';
 import type {
+  BridgeAdoptResult,
+  BridgeOverview,
   AccountBucket,
   AppInfo,
   AppNotification,
@@ -36,6 +38,7 @@ import type {
   SyncStatusReport,
   SystemSearchResult,
   Tag,
+  TagSkillRule,
   UpdateStatus,
   WalletSummary,
 } from './types';
@@ -84,6 +87,7 @@ export const IpcChannel = {
   tagsAddMembers: 'tags:addMembers',
   tagsRemoveMember: 'tags:removeMember',
   tagsRemoveMembers: 'tags:removeMembers',
+  tagsSetSkillRules: 'tags:setSkillRules',
   sdeStatus: 'sde:status',
   sdeImport: 'sde:import',
   sdeCheckUpdate: 'sde:checkUpdate',
@@ -134,6 +138,7 @@ export const IpcChannel = {
   systemAppInfo: 'system:appInfo',
   systemConfirm: 'system:confirm',
   systemCopyText: 'system:copyText',
+  systemReportError: 'system:reportError',
   systemCheckUpdate: 'system:checkUpdate',
   systemDismissUpdate: 'system:dismissUpdate',
   systemDownloadUpdate: 'system:downloadUpdate',
@@ -152,6 +157,15 @@ export const IpcChannel = {
   settingsRunInBackground: 'settings:runInBackground',
   settingsLiveTracking: 'settings:liveTracking',
   settingsSetLiveTracking: 'settings:setLiveTracking',
+
+  bridgeOverview: 'bridge:overview',
+  bridgeConnect: 'bridge:connect',
+  bridgeDisconnect: 'bridge:disconnect',
+  bridgeCheckPermissions: 'bridge:checkPermissions',
+  bridgeRequestAccess: 'bridge:requestAccess',
+  bridgeUseBridge: 'bridge:useBridge',
+  bridgeUseSso: 'bridge:useSso',
+  bridgeForgetSsoLogins: 'bridge:forgetSsoLogins',
 } as const;
 
 /** Any declared channel name — what the main/preload wrappers key on. */
@@ -171,6 +185,68 @@ export const IPC_EVENT_CHANNELS: readonly IpcChannelName[] = [
   IpcChannel.notificationsChanged,
   IpcChannel.updateProgress,
 ];
+
+/**
+ * Which kind of character data a background update touched, so a page reloads
+ * only for changes it actually shows:
+ *
+ * - `sync` — a full character sync (sweep, first sync after sign-in): skills,
+ *   queue, wallet, clones, assets… anything may have changed.
+ * - `location` — live tracking saw a new system, dock or ship.
+ * - `implants` — live tracking saw the active clone's implants change.
+ * - `presence` — live tracking saw a character log in or out.
+ */
+export type CharacterChangeDomain = 'sync' | 'location' | 'implants' | 'presence';
+
+/** Payload of `characters:changed`. Bursts are merged in main before sending. */
+export interface CharactersChangedEvent {
+  domains: CharacterChangeDomain[];
+  /** The characters affected; null when unknown or everyone. */
+  characterIds: number[] | null;
+}
+
+/** Combine two pending change events into one (union of domains and characters). */
+export function mergeCharacterChanges(
+  a: CharactersChangedEvent,
+  b: CharactersChangedEvent,
+): CharactersChangedEvent {
+  return {
+    domains: [...new Set([...a.domains, ...b.domains])],
+    characterIds:
+      a.characterIds === null || b.characterIds === null
+        ? null
+        : [...new Set([...a.characterIds, ...b.characterIds])],
+  };
+}
+
+/**
+ * Whether an event concerns a subscriber that shows `domains`, optionally for
+ * one character only (`characterId`).
+ */
+export function changeConcerns(
+  event: CharactersChangedEvent,
+  domains: readonly CharacterChangeDomain[],
+  characterId?: number,
+): boolean {
+  if (!event.domains.some((d) => domains.includes(d))) return false;
+  if (characterId === undefined || event.characterIds === null) return true;
+  return event.characterIds.includes(characterId);
+}
+
+/**
+ * A renderer-side failure, sent to the main-process log so Settings → Export
+ * logs carries it. The renderer's own console goes nowhere a user can export.
+ */
+export interface RendererErrorReport {
+  /** Where it was caught: a page's error boundary, or a global window handler. */
+  source: 'boundary' | 'window-error' | 'unhandled-rejection';
+  message: string;
+  stack: string | null;
+  /** React's component stack — boundary reports only. */
+  componentStack: string | null;
+  /** The hash route on screen when it happened, e.g. "/roster". */
+  route: string;
+}
 
 export interface SdeImportSummary {
   version: string;
@@ -220,8 +296,11 @@ export interface McoApi {
     /** Move many characters into one account (null = unassigned) in one transaction. */
     assignAccounts: (characterIds: number[], accountId: number | null) => Promise<void>;
     detail: (characterId: number) => Promise<CharacterDetail>;
-    /** Subscribe to background-sync updates. Returns an unsubscribe function. */
-    onChanged: (callback: () => void) => () => void;
+    /**
+     * Subscribe to background updates of character data: what changed and for
+     * whom (see CharactersChangedEvent). Returns an unsubscribe function.
+     */
+    onChanged: (callback: (event: CharactersChangedEvent) => void) => () => void;
     /**
      * Subscribe to the progress of a multi-character sync — "Sync all" or a
      * background sweep. Returns an unsubscribe function.
@@ -277,6 +356,12 @@ export interface McoApi {
     addMembers: (tagId: number, characterIds: number[]) => Promise<void>;
     removeMember: (tagId: number, characterId: number) => Promise<void>;
     removeMembers: (tagId: number, characterIds: number[]) => Promise<void>;
+    /**
+     * Replace a tag's auto-assign skill rules (empty = off) and apply them to
+     * every character now; resolves to how many characters gained the tag.
+     * Rules are re-checked after every character sync.
+     */
+    setSkillRules: (tagId: number, rules: TagSkillRule[]) => Promise<number>;
   };
   sde: {
     status: () => Promise<SdeStatus>;
@@ -442,6 +527,8 @@ export interface McoApi {
      * loads from `file://`, where the web API is not guaranteed a permission.
      */
     copyText: (text: string) => Promise<void>;
+    /** Record a renderer failure in the main-process log (see RendererErrorReport). */
+    reportError: (report: RendererErrorReport) => Promise<void>;
     /**
      * Whether a newer release is published on GitHub. Answers from a cache
      * refreshed at most daily; `force` checks now regardless. Never rejects —
@@ -509,5 +596,30 @@ export interface McoApi {
     liveTracking: () => Promise<boolean>;
     /** Persist and apply the live-tracking switch; resolves to the resulting state. */
     setLiveTracking: (enabled: boolean) => Promise<boolean>;
+  };
+  /**
+   * ESI Bridge: a local proxy holding the characters' SSO tokens, so ESI keys
+   * live in one place for every tool. Approvals happen in the bridge's own
+   * window; the renderer polls `overview` / `checkPermissions` while it waits.
+   */
+  bridge: {
+    /** The bridge's state and every character either side knows, with its grant. Refreshes stored grants. */
+    overview: () => Promise<BridgeOverview>;
+    /** Point MCO at a bridge, register once per address, and ask for the character list. */
+    connect: (baseUrl: string) => Promise<BridgeOverview>;
+    /** Stop using the bridge; its key is kept so reconnecting keeps earlier approvals. */
+    disconnect: () => Promise<void>;
+    /** Re-ask for the app-wide permissions (creates nothing once granted). */
+    checkPermissions: () => Promise<BridgeOverview>;
+    /** Ask the bridge for access to these characters with MCO's full scope list. */
+    requestAccess: (
+      characterIds: number[],
+    ) => Promise<{ granted: number; pending: number; missing: number }>;
+    /** Read these characters through the bridge from now on (adds untracked ones). */
+    useBridge: (characterIds: number[], mapAccounts: boolean) => Promise<BridgeAdoptResult>;
+    /** Move characters back to their own SSO login, where MCO still holds one. */
+    useSso: (characterIds: number[]) => Promise<{ switched: number; noLogin: number }>;
+    /** Delete MCO's own SSO login for bridge characters; resolves to how many were removed. */
+    forgetSsoLogins: (characterIds: number[]) => Promise<number>;
   };
 }

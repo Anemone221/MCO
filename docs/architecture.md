@@ -22,6 +22,7 @@ MCO is an Electron app with the standard three-process split, built by
 │  db/             better-sqlite3 handle, migrations, repositories │
 │  log.ts logFile.ts  console capture + the rotating log file      │
 │  fatal.ts webSecurity.ts  crash report, navigation/URL policy    │
+│  rendererRecovery.ts rendererHealth.ts  dead/hung window reload  │
 └───────────────▲──────────────────────────────────────────────────┘
                 │ ipcMain.handle / webContents.send
 ┌───────────────┴───────────┐
@@ -75,7 +76,7 @@ instead — one broken page beats refusing to start.
 Request/response uses `invoke`/`handle`. Main→renderer push uses `webContents.send` on
 the six event channels listed in `IPC_EVENT_CHANNELS`, each with an `onChanged`- or
 `onProgress`-style subscription in the API: `characters:changed` (stored character data
-changed — a sweep, a sync, the live tracker), `characters:syncProgress` (a fleet sync
+changed — see below), `characters:syncProgress` (a fleet sync
 finished a wave), `notifications:changed` (the bell's list changed), `sde:progress`,
 `structures:importProgress` and `update:progress`.
 
@@ -83,13 +84,13 @@ finished a wave), `notifications:changed` (the bell's list changed), `sde:progre
 
 Step 4 above is one hook, not a hand-rolled state machine. **`useMcoData`**
 (`src/renderer/src/lib/useMcoData.ts`) runs a loader on mount, again when its `deps`
-change (a route param), and — with `onCharactersChanged: true` — whenever a background
-sync sweep lands, returning `{ data, error, loading, reload, setData, setError }`:
+change (a route param), and — with `onCharactersChanged` — whenever character data it
+shows changes in the background, returning `{ data, error, loading, reload, setData, setError }`:
 
 ```ts
 const { data, error, loading, reload } = useMcoData(
   () => mco.dashboard.summary(),
-  { onCharactersChanged: true },
+  { onCharactersChanged: ['sync', 'presence'] },
 );
 ```
 
@@ -99,6 +100,39 @@ The hook owns `errorMessage()`, clears the error at the start of every run, keep
 good data on failure, and discards a run that a newer one has superseded — so a sweep
 firing mid-load, StrictMode's double mount, and a fast route change cannot land stale
 data. `load` is read from a ref, so it needs no `useCallback`.
+
+### Change events (`characters:changed`)
+
+The event says **what** changed and **for whom**: `{ domains, characterIds }`
+(`CharactersChangedEvent` in `shared/ipc.ts`). The domains are:
+
+- `sync`: a full sync (the sweep, or a sign-in's first sync). Anything may have changed.
+- `location`: live tracking saw a new system, dock or ship.
+- `implants`: live tracking saw the active clone's implants change.
+- `presence`: live tracking saw a login or logout.
+
+`characterIds` is `null` when the set is unknown or is everyone.
+
+Every sender goes through `notifyCharactersChanged(domain, ids)`
+(`services/characterChanges.ts`), never `webContents.send` directly. A `ChangeBatcher`
+merges everything that arrives within 750 ms into one event, because live tracking's
+presence and active loops land on the same tick every couple of minutes, and each page
+reload costs several IPC calls.
+
+A page passes the domains it actually shows as `onCharactersChanged` (`true` still
+means "any"). This way a ship moving reloads the Roster and Location, not the Wallet or
+Mining. The character sheet passes a predicate (`changeConcerns(event, domains, id)`), so
+it reloads only for its own character. The filter is read on every event, so an inline
+array is fine.
+
+### Countdowns (`useNow`)
+
+Countdowns (time left, queue end, fatigue, clone jump, remap, Merc Den timers) are
+computed at render time. **`useNow()`** (`lib/useNow.ts`) re-renders its caller once a
+minute from one shared `Clock`, plus immediately when a hidden window becomes visible.
+Call it in the smallest component that draws a countdown. On the Roster those are the
+countdown cells, so 90 rows don't re-render around them. Pass its return value wherever
+a helper takes `now`.
 
 The two components that stream rather than fetch — `NotificationBell` (its own
 `notifications:changed` subscription) and `SdeBanner` (`sde:progress`) — stay outside it.
@@ -158,6 +192,33 @@ patched console, so they are visible live in a dev terminal, not just in an expo
 the process carries on. Registering that listener is also what keeps them non-fatal —
 Node's default since v15 is to rethrow, which this handler would then treat as a crash.
 With ~90 characters syncing, one rejected background promise must not close the app.
+
+### Renderer failures (`rendererRecovery.ts`, `components/ErrorBoundary.tsx`)
+
+A failing renderer leaves the main process (database, scheduler, tray) running, so it is
+recovered rather than reported as a crash. There are three layers:
+
+- **Render errors.** `App.tsx` wraps `<Routes>` in a page-scoped `ErrorBoundary`, so a page
+  that throws while rendering shows "This page failed to load" with **Try again** and
+  **Reload window**, and the sidebar stays usable. The boundary is keyed by route, so
+  navigating away clears it. A second, app-scoped boundary in `main.tsx` catches a failure
+  in the shell itself.
+- **Everything a boundary can't see.** Errors in event handlers, timers and async work, and
+  unhandled rejections, are caught by `installGlobalErrorReporting()` (`lib/reportError.ts`).
+  Boundary and global reports both go over `system:reportError` to the main log, tagged
+  `[renderer]` with the route and component stack, so Export logs carries them. Each window
+  load sends at most 25 reports (`ReportBudget`), and main truncates every field
+  (`formatRendererErrorReport`), so an error loop can't flood the log file.
+- **A dead or hung renderer process.** `watchRendererHealth(win)` handles three events:
+  - `render-process-gone`: anything but a clean exit logs the reason, flushes the log file,
+    and offers **Reload** / **Close window**. Close takes the normal path, so the app quits
+    or stays in the tray as configured. Three crashes within two minutes count as a crash
+    loop (`CrashLoopGuard`): the dialog then defaults to Close and points at Export logs.
+  - `unresponsive`: offers **Keep waiting** / **Reload**. Reload kills the renderer
+    (`forcefullyCrashRenderer`) and reloads it in a new process, and that kill does not
+    raise the crash dialog. If the window recovers (`responsive`), the prompt closes
+    itself (`AbortSignal`).
+  - `preload-error`: logged.
 
 ## Layering rules
 
@@ -282,8 +343,9 @@ but pointless.
   are written to `character_implants` / `character_location`, and the critical-clone
   check runs (see [features.md](features.md#critical-clones)).
 - Each loop is single-flight, skips characters with an invalid token, and pushes
-  `characters:changed` **only when stored data actually changed** — every open page
-  reloads on that event.
+  `characters:changed` **only when stored data actually changed**. It is labelled
+  `presence`, `location` or `implants` with the characters concerned, so only pages
+  showing that data reload.
 - Both loops consult the connectivity gate first and run no tick while it is closed, so
   an offline laptop in tray mode is quiet rather than failing every 20 s.
 - Each active tick reads the shared tables (implants, locations, critical sets, granted

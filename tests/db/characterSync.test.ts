@@ -6,6 +6,7 @@ import { getCharacter } from '@main/db/repositories/characters';
 import { getJumpClones } from '@main/db/repositories/clones';
 import { getCharacterWalletRow } from '@main/db/repositories/characterWallet';
 import { getQueue, getTotalSp } from '@main/db/repositories/skills';
+import { createTag, listTagsForCharacter, setTagSkillRules } from '@main/db/repositories/tags';
 import { getInvalidTokenIds } from '@main/db/repositories/tokens';
 import { readRefreshToken } from '@main/auth/token-store';
 import {
@@ -59,6 +60,19 @@ describe('syncCharacter', () => {
     expect(count('character_mining_ledger', ALICE)).toBe(1);
     // Only the tracked ref_type is banked; the market escrow line is not.
     expect(count('character_wallet_journal', ALICE)).toBe(1);
+  });
+
+  it('hands out skill-rule tags the character now qualifies for', async () => {
+    seedCharacter({ characterId: ALICE, name: 'Alice' });
+    answerCharacter(eve, ALICE, 'Alice');
+    const met = createTag('Gunnery V');
+    setTagSkillRules(met.id, [{ skillTypeId: 3300, minLevel: 5 }]);
+    const unmet = createTag('Needs 3328');
+    setTagSkillRules(unmet.id, [{ skillTypeId: 3328, minLevel: 1 }]);
+
+    await syncCharacter(ALICE);
+
+    expect(listTagsForCharacter(ALICE).map((t) => t.name)).toEqual(['Gunnery V']);
   });
 
   it('asks ESI for nothing while every cached answer is still fresh', async () => {

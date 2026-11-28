@@ -2,6 +2,7 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { EsiDataStatus, MercenaryDenEntry } from '@shared/types';
 import { mco } from '../lib/ipc';
+import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
 import { formatDate, formatSecurity, formatTimeUntil, securityTier } from '../lib/format';
 import {
@@ -162,9 +163,11 @@ export default function MercenaryDens() {
       ]);
       return { board, groups, tags };
     },
-    { onCharactersChanged: true },
+    { onCharactersChanged: ['sync'] },
   );
   const { board = null, groups = [], tags = [] } = data ?? {};
+  // Operation expiry and reinforcement timers count down without a reload.
+  useNow();
 
   // Membership toggles don't change the dens, so only refresh tags/groups.
   const reloadOrg = async (): Promise<void> => {

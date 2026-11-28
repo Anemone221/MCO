@@ -34,7 +34,7 @@ export default function Dashboard() {
     error,
     loading,
     reload,
-  } = useMcoData(() => mco.dashboard.summary(), { onCharactersChanged: true });
+  } = useMcoData(() => mco.dashboard.summary(), { onCharactersChanged: ['sync', 'presence'] });
 
   // Headline numbers glide between readings (hooks stay unconditional).
   const onlineCount = useCountUp(summary?.online.onlineCount ?? 0);

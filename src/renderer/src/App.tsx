@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary';
 import Dashboard from './pages/Dashboard';
 import Roster from './pages/Roster';
 import CharacterDetail from './pages/CharacterDetail';
@@ -76,6 +77,8 @@ function pageSearchInput(): HTMLInputElement | null {
 export default function App() {
   const [clientConfigured, setClientConfigured] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Keys the page error boundary: leaving a page that failed clears the error.
+  const location = useLocation();
 
   useEffect(() => {
     void mco.system.isClientConfigured().then(setClientConfigured);
@@ -169,29 +172,31 @@ export default function App() {
 
         <SdeBanner />
 
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/roster" element={<Roster />} />
-          <Route path="/character/:id" element={<CharacterDetail />} />
-          <Route path="/accounts" element={<Accounts />} />
-          <Route path="/groups" element={<Groups />} />
-          <Route path="/groups/:id" element={<GroupDetail />} />
-          <Route path="/tags" element={<Tags />} />
-          <Route path="/location" element={<Location />} />
-          <Route path="/fits" element={<Fits />} />
-          <Route path="/fits/:id" element={<FitDetail />} />
-          <Route path="/plans" element={<Plans />} />
-          <Route path="/plans/new" element={<PlanCreator />} />
-          <Route path="/plans/compare" element={<PlanCompare />} />
-          <Route path="/plans/:id" element={<PlanDetail />} />
-          <Route path="/plans/:id/edit" element={<PlanCreator />} />
-          <Route path="/clones" element={<Clones />} />
-          <Route path="/blueprints" element={<Blueprints />} />
-          <Route path="/wallet" element={<Wallet />} />
-          <Route path="/mining" element={<Mining />} />
-          <Route path="/mercenary-dens" element={<MercenaryDens />} />
-          <Route path="/settings" element={<Settings />} />
-        </Routes>
+        <ErrorBoundary scope="page" resetKey={location.pathname}>
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/roster" element={<Roster />} />
+            <Route path="/character/:id" element={<CharacterDetail />} />
+            <Route path="/accounts" element={<Accounts />} />
+            <Route path="/groups" element={<Groups />} />
+            <Route path="/groups/:id" element={<GroupDetail />} />
+            <Route path="/tags" element={<Tags />} />
+            <Route path="/location" element={<Location />} />
+            <Route path="/fits" element={<Fits />} />
+            <Route path="/fits/:id" element={<FitDetail />} />
+            <Route path="/plans" element={<Plans />} />
+            <Route path="/plans/new" element={<PlanCreator />} />
+            <Route path="/plans/compare" element={<PlanCompare />} />
+            <Route path="/plans/:id" element={<PlanDetail />} />
+            <Route path="/plans/:id/edit" element={<PlanCreator />} />
+            <Route path="/clones" element={<Clones />} />
+            <Route path="/blueprints" element={<Blueprints />} />
+            <Route path="/wallet" element={<Wallet />} />
+            <Route path="/mining" element={<Mining />} />
+            <Route path="/mercenary-dens" element={<MercenaryDens />} />
+            <Route path="/settings" element={<Settings />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
 
       <ActivityIndicator />

@@ -4,6 +4,7 @@ import {
   demoAccount,
   demoAppInfo,
   demoBlueprintBoard,
+  demoBridgeOverview,
   demoCharacterDetail,
   demoCloneBoardEntry,
   demoDashboardSummary,
@@ -129,5 +130,11 @@ export const mco: McoApi = {
   settings: {
     ...real.settings,
     syncStatus: () => scrubbed(real.settings.syncStatus(), demoSyncStatus),
+  },
+  bridge: {
+    ...real.bridge,
+    overview: () => scrubbed(real.bridge.overview(), demoBridgeOverview),
+    connect: (baseUrl) => scrubbed(real.bridge.connect(baseUrl), demoBridgeOverview),
+    checkPermissions: () => scrubbed(real.bridge.checkPermissions(), demoBridgeOverview),
   },
 };

@@ -8,6 +8,8 @@ import type {
   OrgRef,
 } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
+import { changeConcerns } from '@shared/ipc';
+import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
 import {
   formatDate,
@@ -417,7 +419,16 @@ export default function CharacterDetail() {
     loading,
     reload,
     setError,
-  } = useMcoData<Detail>(() => mco.characters.detail(characterId), { deps: [characterId] });
+  } = useMcoData<Detail>(() => mco.characters.detail(characterId), {
+    deps: [characterId],
+    // This character only: a sweep that synced someone else, or another
+    // character's ship moving, is no reason to reload this sheet.
+    onCharactersChanged: (event) =>
+      changeConcerns(event, ['sync', 'location', 'implants'], characterId),
+  });
+  // Re-render each minute: the fatigue, clone-jump, remap and queue countdowns
+  // on this sheet all read the clock as they draw.
+  useNow();
   const [busy, setBusy] = useState(false);
 
   async function setCritical(

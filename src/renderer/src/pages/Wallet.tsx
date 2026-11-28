@@ -32,7 +32,7 @@ export default function Wallet() {
     error,
     loading,
     reload,
-  } = useMcoData(() => mco.wallet.summary(), { onCharactersChanged: true });
+  } = useMcoData(() => mco.wallet.summary(), { onCharactersChanged: ['sync'] });
   const [historyCollapsed, setHistoryCollapsed] = useState(loadHistoryCollapsed);
 
   function toggleHistory(): void {

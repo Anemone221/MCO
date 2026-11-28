@@ -219,6 +219,8 @@ describe('adding and re-authorizing characters', () => {
 
     release();
     await vi.waitFor(() => expect(onSynced).toHaveBeenCalledTimes(1));
+    // Names the character, so the change event can say whose data landed.
+    expect(onSynced).toHaveBeenCalledWith(ALICE);
     expect(getCharacter(ALICE)?.refreshedAt).not.toBeNull();
   });
 

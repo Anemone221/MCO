@@ -23,6 +23,7 @@ import { THEMES, type ThemeId } from '../lib/theme';
 import { applyTheme, getStoredTheme } from '../theme';
 import StatusSquare from '../components/StatusSquare';
 import EsiActivityPanel from '../components/EsiActivityPanel';
+import BridgePanel from '../components/BridgePanel';
 import {
   BellIcon,
   ChevronIcon,
@@ -206,7 +207,7 @@ export default function Settings() {
       ]);
       return { status, esi, info, background, liveTracking, notifications, backups };
     },
-    { onCharactersChanged: true },
+    { onCharactersChanged: ['sync'] },
   );
   const {
     status = null,
@@ -802,6 +803,8 @@ export default function Settings() {
           Randomize names and locations
         </label>
       </div>
+
+      <BridgePanel />
 
       <EsiActivityPanel activity={esi} />
 

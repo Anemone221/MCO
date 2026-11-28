@@ -216,6 +216,21 @@ CRUD for capability tags ("Is able to Cyno") + assignment. Names are unique
 Tags are character-level and group-independent by design — see the Organization model
 in [CLAUDE.md](../CLAUDE.md#organization-model).
 
+**Skill rules (auto-assign).** A tag's "Skill rules" button opens a dialog that
+lists and edits a set of skill
+requirements (skill + minimum level; *all* must be met, checked against the trained
+level the same way fit analysis checks it). Saving applies them to the whole roster
+at once (`tags.setSkillRules`, which returns how many characters were newly tagged).
+After that, `syncCharacter` re-checks the rules for each character it syncs
+(`applyTagSkillRules(characterId)`), so a newly added character is tagged on its
+first sync and a character that finishes training is tagged on the next hourly sweep.
+Rules only ever add the tag. Unticking a rule-matched character by hand records an
+opt-out (`tag_rule_opt_outs`) so the next sync doesn't put it back; ticking it again
+clears the opt-out. Removing every rule turns auto-assign off and keeps the tags
+already handed out. The card itself only says **Auto: Yes / No** (the skills are its
+tooltip), so every tag card stays the same height however many rules it has; the
+dialog stays open after saving to report how many characters were newly tagged.
+
 ## Location (`/location`, `pages/Location.tsx`)
 
 Where everyone is: system (with security color-coded high/low/null), region,
@@ -232,6 +247,13 @@ hourly sweep — see [architecture.md](architecture.md#live-tracking-servicesliv
 The group, **tag** and **Online only** filters narrow the page, which is what makes the ranking below
 answer "which of my *cyno* alts", not just "which of my characters". Right-clicking a
 character opens the usual tag/group menu.
+
+Each system card has a **+ Group** button (`components/BulkGroupBar.tsx`, the group
+counterpart of `BulkTagBar`) that adds everyone in the card to an existing group, or
+creates a new group and fills it in one step. It acts on the card as filtered, so
+"Cyno" tag + Jita card adds only the cyno alts in Jita. Each group shows how many of
+the card are already members; a group that already holds all of them is disabled. It
+only adds — removal stays per character (Groups page, Roster, right-click).
 
 ### Nearest to a system
 
@@ -596,7 +618,7 @@ The **"Find clones at location…"** box swaps the board for a flat table of eve
 clone — jump clones and medical clones — whose location name contains the query
 (case-insensitive), so a system name ("Jita") finds every station and structure in it.
 Suggestions list each known clone location with its clone count. Columns: character,
-clone (name / "Medical clone", critical chip), location, implant count (names on
+clone (name / "Medical clone", critical toggle for jump clones with implants), location, implant count (names on
 hover), JC readiness, account. Pure logic lives in `lib/cloneLocationView.ts`; only
 characters with cleanly synced clone data (`status === 'ok'`) contribute, matching the
 board.
@@ -604,7 +626,8 @@ board.
 ### Critical clones
 
 Any pod with implants (the active clone or a jump clone) can be **marked critical**
-from its heading in the expanded row, or on the character sheet (the Implants card
+from its heading in the expanded row, from its row in the "Find clones at location…"
+table, or on the character sheet (the Implants card
 heading for the active clone, each jump clone's summary line) — both use
 `components/CriticalCloneToggle.tsx`. The flag is stored against the *implant set*
 (`critical_implant_sets`), so it follows the pod when the character jumps into it. A
@@ -972,6 +995,8 @@ bell). Eight sections, plus the ESI activity panel:
   still fresh), `due` (cache lapsed — routine, the next sweep picks it up),
   `never-synced`, or `login-expired` (alarming, chip in red). Rows also flag tokens
   missing scopes from the current `ESI_SCOPES` set.
+  - Characters on ESI Bridge are left out of the re-authorize queue: their access
+    is approved in the bridge's window, and an SSO sign-in would move them off it.
   - **Re-authorize queue.** Above the table, when any character has an expired login or
     a missing scope: a count and a "Re-authorize all N" button (each such row also has
     its own). The run steps through them — expired logins first, then by name
@@ -1021,6 +1046,17 @@ bell). Eight sections, plus the ESI activity panel:
   `CharacterContextMenu` names, group/tag/fit/plan names stay real (user-defined,
   the thing being demoed). Portraits render as deterministic colored blocks
   (`components/CharacterAvatar.tsx`).
+- **ESI Bridge** (`components/BridgePanel.tsx`, between Demo mode and ESI activity):
+  connect to a local [ESI Bridge](esi.md#esi-bridge-esibridgets-esibridgeprotocolts-authbridgestorets-servicesbridgeservicets)
+  by address, then work through a dense table of every character the bridge and MCO know:
+  bridge account, whether MCO reads it via its own login or the bridge, the bridge
+  grant (Approved / Partial / —), and whether MCO still stores its own login. Bulk
+  actions on the selection: *Request access* (then polls until approved in the bridge's
+  Requests view, max 3 min), *Use bridge* (adds untracked characters; optionally puts
+  characters with no account into their bridge account), *Back to MCO login*, and
+  *Delete MCO logins…* (confirmed; leaves the bridge as the only place the keys live).
+  Quick selects: unapproved, and approved-but-not-on-bridge. Names are scrubbed in demo
+  mode.
 - **ESI activity** (`components/EsiActivityPanel.tsx`, between Demo mode and Logs):
   the live request counters and recent noteworthy events — see
   [esi.md](esi.md#esi-diagnostics-log-esiesilogts).

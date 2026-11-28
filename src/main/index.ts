@@ -10,6 +10,7 @@ import { initFatalErrorHandler } from './fatal';
 import { attachLogFile, flushLogFile, initLogCapture } from './log';
 import { APP_VERSION } from './config';
 import { registerIpc } from './ipc/register';
+import { watchRendererHealth } from './rendererRecovery';
 import { isBackgroundLaunch, shouldQuitOnWindowClose } from './launchMode';
 import {
   destroyTray,
@@ -74,6 +75,9 @@ function createWindow(): void {
     },
   });
 
+  // A crashed or hung renderer would otherwise be an empty window with no
+  // message; this offers a reload and puts the failure in the log.
+  watchRendererHealth(mainWindow);
   mainWindow.on('ready-to-show', () => mainWindow?.show());
   mainWindow.on('closed', () => {
     mainWindow = null;

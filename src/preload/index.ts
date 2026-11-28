@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { IpcChannel, type IpcChannelName, type McoApi } from '@shared/ipc';
+import {
+  IpcChannel,
+  type CharactersChangedEvent,
+  type IpcChannelName,
+  type McoApi,
+} from '@shared/ipc';
 import { cleanIpcErrorMessage } from '@shared/ipcError';
 import type { SdeProgress, StructureImportProgress, SyncProgress } from '@shared/types';
 
@@ -62,7 +67,7 @@ const api: McoApi = {
     assignAccount: call(IpcChannel.charactersAssignAccount),
     assignAccounts: call(IpcChannel.charactersAssignAccounts),
     detail: call(IpcChannel.charactersDetail),
-    onChanged: subscribe(IpcChannel.charactersChanged),
+    onChanged: subscribe<CharactersChangedEvent>(IpcChannel.charactersChanged),
     onSyncProgress: subscribe<SyncProgress>(IpcChannel.charactersSyncProgress),
   },
   accounts: {
@@ -100,6 +105,7 @@ const api: McoApi = {
     addMembers: call(IpcChannel.tagsAddMembers),
     removeMember: call(IpcChannel.tagsRemoveMember),
     removeMembers: call(IpcChannel.tagsRemoveMembers),
+    setSkillRules: call(IpcChannel.tagsSetSkillRules),
   },
   sde: {
     status: call(IpcChannel.sdeStatus),
@@ -178,6 +184,7 @@ const api: McoApi = {
     appInfo: call(IpcChannel.systemAppInfo),
     confirm: call(IpcChannel.systemConfirm),
     copyText: call(IpcChannel.systemCopyText),
+    reportError: call(IpcChannel.systemReportError),
     checkUpdate: call(IpcChannel.systemCheckUpdate),
     dismissUpdate: call(IpcChannel.systemDismissUpdate),
     downloadUpdate: call(IpcChannel.systemDownloadUpdate),
@@ -198,6 +205,16 @@ const api: McoApi = {
     liveTracking: call(IpcChannel.settingsLiveTracking),
     setLiveTracking: call(IpcChannel.settingsSetLiveTracking),
     runInBackground: call(IpcChannel.settingsRunInBackground),
+  },
+  bridge: {
+    overview: call(IpcChannel.bridgeOverview),
+    connect: call(IpcChannel.bridgeConnect),
+    disconnect: call(IpcChannel.bridgeDisconnect),
+    checkPermissions: call(IpcChannel.bridgeCheckPermissions),
+    requestAccess: call(IpcChannel.bridgeRequestAccess),
+    useBridge: call(IpcChannel.bridgeUseBridge),
+    useSso: call(IpcChannel.bridgeUseSso),
+    forgetSsoLogins: call(IpcChannel.bridgeForgetSsoLogins),
   },
 };
 

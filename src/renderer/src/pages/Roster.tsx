@@ -8,6 +8,7 @@ import {
 import { Link } from 'react-router-dom';
 import type { GroupObjectiveStatus, RosterEntry, RosterPlanColumn } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
+import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
 import { formatDate, formatIsk, formatSp, formatTimeUntil, romanLevel } from '../lib/format';
 import {
@@ -65,7 +66,11 @@ function TrainingCell({ entry }: { entry: RosterEntry }) {
   );
 }
 
+// The countdown cells each subscribe to the shared minute clock, so only they
+// re-render as time passes — not the 90-row table around them.
+
 function TimeLeftCell({ entry }: { entry: RosterEntry }) {
+  useNow();
   const { training } = entry;
   if (!training.isTraining) return <span className="muted">—</span>;
   // Drop the leading "in " — the "Time left" header already frames it.
@@ -74,7 +79,7 @@ function TimeLeftCell({ entry }: { entry: RosterEntry }) {
 
 /** Total time left in the whole skill queue, not just the skill training now. */
 function QueueCell({ entry }: { entry: RosterEntry }) {
-  const queue = summarizeQueue(entry.queueLength, entry.queueEndDate);
+  const queue = summarizeQueue(entry.queueLength, entry.queueEndDate, useNow());
   switch (queue.state) {
     // Nothing queued, or the queue already ran dry — the Training column
     // already says "Idle", so no time left is a plain dash here.
@@ -93,7 +98,7 @@ function QueueCell({ entry }: { entry: RosterEntry }) {
 function FatigueCell({ entry }: { entry: RosterEntry }) {
   // Anyone not actively fatigued (unknown, cleared, or never jumped) shows a
   // plain dash — a chip would just be noise on a mostly-clear roster.
-  const remaining = fatigueRemainingMs(entry);
+  const remaining = fatigueRemainingMs(entry, useNow());
   if (remaining === null) return <span className="muted">—</span>;
   return (
     <span className="chip chip--fatigue">
@@ -106,7 +111,7 @@ function CloneJumpCell({ entry }: { entry: RosterEntry }) {
   // Unknown (clone data never synced) shows a dash; an available jump is the
   // routine state and stays plain text; only an active cooldown gets the
   // fatigue-blue chip, matching the Clones page.
-  const remaining = cloneJumpRemainingMs(entry);
+  const remaining = cloneJumpRemainingMs(entry, useNow());
   if (remaining === null) return <span className="muted">—</span>;
   if (remaining === 0) return <span>Ready</span>;
   return (
@@ -183,7 +188,7 @@ export default function Roster() {
       ]);
       return { roster, accounts, tags, groups, planProgress };
     },
-    { onCharactersChanged: true },
+    { onCharactersChanged: ['sync', 'location'] },
   );
   const { roster = [], accounts = [], tags = [], groups = [], planProgress } = data ?? {};
   const planColumns = useMemo<RosterPlanColumn[]>(() => planProgress?.plans ?? [], [planProgress]);

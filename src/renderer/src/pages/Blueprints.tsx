@@ -150,7 +150,7 @@ export default function Blueprints() {
 
   const { data, error, loading, reload, setData, setError } = useMcoData(
     () => mco.blueprints.board(),
-    { onCharactersChanged: true },
+    { onCharactersChanged: ['sync'] },
   );
   const board: BlueprintBoard = data ?? EMPTY_BOARD;
 

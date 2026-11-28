@@ -1,8 +1,9 @@
 import { net, powerMonitor, type BrowserWindow } from 'electron';
-import { IpcChannel } from '@shared/ipc';
 import { connectivity } from '../esi/connectivity';
+import { notifyCharactersChanged } from './characterChanges';
 import { syncDueCharacters } from './characterSync';
 import { syncBlueprintCorps } from './blueprintService';
+import { refreshBridgeGrants } from './bridgeService';
 import { pruneDismissedNotifications } from '../db/repositories/notifications';
 import { runAutoBackupIfDue } from './backupService';
 import { runPresenceNow, startLiveTracking, stopLiveTracking } from './liveTracking';
@@ -111,6 +112,10 @@ async function executeSweep(getWindow: () => BrowserWindow | null): Promise<void
   const skipped = connectivity.shouldSkip('the hourly sweep');
   if (!skipped) {
     lastSweepAt = new Date().toISOString();
+    // Bridge characters' grants first: an approval or revocation given in the
+    // bridge's window since the last sweep decides whether they sync at all.
+    // Never throws; a no-op when no character uses the bridge.
+    await refreshBridgeGrants();
     try {
       const results = await syncDueCharacters();
       if (results.length > 0) {
@@ -118,7 +123,10 @@ async function executeSweep(getWindow: () => BrowserWindow | null): Promise<void
         console.log(
           `[scheduler] synced ${results.length - failed}/${results.length} due character(s)`,
         );
-        getWindow()?.webContents.send(IpcChannel.charactersChanged);
+        notifyCharactersChanged(
+          'sync',
+          results.map((r) => r.characterId),
+        );
       }
     } catch (err) {
       console.error('[scheduler] sync sweep failed:', err);

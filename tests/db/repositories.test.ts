@@ -14,12 +14,14 @@ import { createAccount, listAccounts, removeAccount, setAccountOmega } from '@ma
 import {
   addTagToCharacter,
   addTagToCharacters,
+  applyTagSkillRules,
   createTag,
   listTags,
   listTagsForCharacter,
   removeTag,
   removeTagFromCharacter,
   removeTagFromCharacters,
+  setTagSkillRules,
 } from '@main/db/repositories/tags';
 import {
   addMember,
@@ -258,6 +260,70 @@ describe('repositories', () => {
       const byName = new Map(listTags().map((t) => [t.name, t.characterIds.sort()]));
       expect(byName.get('Cyno')).toEqual([]);
       expect(byName.get('Fax')).toEqual([ALICE, BOB]);
+    });
+
+    it('auto-assigns a tag to characters holding every rule skill at its level', () => {
+      ensureCharacter(ALICE, 'Alice');
+      ensureCharacter(BOB, 'Bob');
+      const CYNO_THEORY = 21603;
+      const RECON = 22761;
+      const skill = (skillTypeId: number, level: number) => ({
+        skillTypeId,
+        sp: 0,
+        trainedLevel: level,
+        activeLevel: level,
+      });
+      replaceSkills(ALICE, [skill(CYNO_THEORY, 5), skill(RECON, 4)]);
+      replaceSkills(BOB, [skill(CYNO_THEORY, 5), skill(RECON, 3)]);
+      const tag = createTag('Recon cyno');
+
+      // Saving applies to everyone: Bob's Recon III misses the IV rule.
+      expect(
+        setTagSkillRules(tag.id, [
+          { skillTypeId: CYNO_THEORY, minLevel: 5 },
+          { skillTypeId: RECON, minLevel: 4 },
+        ]),
+      ).toBe(1);
+      expect(listTags()[0]).toMatchObject({
+        characterIds: [ALICE],
+        skillRules: [
+          { skillTypeId: CYNO_THEORY, minLevel: 5 },
+          { skillTypeId: RECON, minLevel: 4 },
+        ],
+      });
+
+      // Bob trains up; the per-character check after his sync tags him.
+      replaceSkills(BOB, [skill(CYNO_THEORY, 5), skill(RECON, 4)]);
+      expect(applyTagSkillRules(BOB)).toBe(1);
+      expect(applyTagSkillRules(BOB)).toBe(0);
+      expect(listTags()[0]?.characterIds.sort()).toEqual([ALICE, BOB]);
+    });
+
+    it('does not re-add a rule tag the user removed by hand until it is ticked again', () => {
+      ensureCharacter(ALICE, 'Alice');
+      replaceSkills(ALICE, [{ skillTypeId: 21603, sp: 0, trainedLevel: 5, activeLevel: 5 }]);
+      const tag = createTag('Cyno');
+      setTagSkillRules(tag.id, [{ skillTypeId: 21603, minLevel: 1 }]);
+      expect(listTags()[0]?.characterIds).toEqual([ALICE]);
+
+      removeTagFromCharacter(tag.id, ALICE);
+      expect(applyTagSkillRules()).toBe(0);
+      expect(listTags()[0]?.characterIds).toEqual([]);
+
+      addTagToCharacter(tag.id, ALICE);
+      removeTagFromCharacters(tag.id, [ALICE]);
+      addTagToCharacters(tag.id, [ALICE]);
+      expect(listTags()[0]?.characterIds).toEqual([ALICE]);
+
+      // Turning rules off keeps the tags already handed out.
+      expect(setTagSkillRules(tag.id, [])).toBe(0);
+      expect(listTags()[0]).toMatchObject({ characterIds: [ALICE], skillRules: [] });
+    });
+
+    it('rejects a rule level outside I..V', () => {
+      const tag = createTag('Cyno');
+      expect(() => setTagSkillRules(tag.id, [{ skillTypeId: 21603, minLevel: 6 }])).toThrow();
+      expect(listTags()[0]?.skillRules).toEqual([]);
     });
 
     it('adds and removes group members in bulk, ignoring repeats', () => {

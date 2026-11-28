@@ -61,11 +61,38 @@ export function clearTokenInvalid(characterId: number): void {
     .run(characterId);
 }
 
-/** Character ids whose refresh token has been rejected by SSO. */
+/**
+ * Character ids whose refresh token has been rejected by SSO.
+ *
+ * Only characters that still sign in through SSO: one moved onto the ESI
+ * Bridge may keep its old token row, and that token dying is no reason to show
+ * the character as "login expired" when MCO no longer uses it.
+ */
 export function getInvalidTokenIds(): Set<number> {
   const rows = getDb()
-    .prepare('SELECT character_id FROM tokens WHERE invalid_at IS NOT NULL')
+    .prepare(
+      `SELECT t.character_id FROM tokens t
+       JOIN characters c ON c.id = t.character_id
+       WHERE t.invalid_at IS NOT NULL AND c.auth_source = 'sso'`,
+    )
     .all() as Array<{ character_id: number }>;
+  return new Set(rows.map((r) => r.character_id));
+}
+
+/**
+ * Delete a character's stored SSO login outright — once it reads ESI through
+ * the bridge, keeping a second token family in MCO defeats the point. The
+ * refresh token is not revoked at CCP; it simply ages out unused.
+ */
+export function deleteToken(characterId: number): void {
+  getDb().prepare('DELETE FROM tokens WHERE character_id = ?').run(characterId);
+}
+
+/** Which of these characters still have an SSO login stored. */
+export function charactersWithTokens(): Set<number> {
+  const rows = getDb().prepare('SELECT character_id FROM tokens').all() as Array<{
+    character_id: number;
+  }>;
   return new Set(rows.map((r) => r.character_id));
 }
 

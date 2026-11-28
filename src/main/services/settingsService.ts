@@ -12,6 +12,7 @@ import { dbFilePath, getDb } from '../db';
 import { appliedSchemaVersion } from '../db/migrations';
 import { listAccounts } from '../db/repositories/accounts';
 import { listCharacters } from '../db/repositories/characters';
+import { listAuthSources } from '../db/repositories/bridge';
 import { getCachedMany } from '../db/repositories/esiCache';
 import { skillsCacheUrl } from '../esi/endpoints';
 import { getSdeStatus } from '../db/repositories/sde';
@@ -26,6 +27,7 @@ export function buildSyncStatus(): SyncStatusReport {
   const invalidTokens = getInvalidTokenIds();
   const all = listCharacters();
   const scopes = grantedScopesByCharacter();
+  const sources = listAuthSources();
   const skillsCache = getCachedMany(all.map((c) => skillsCacheUrl(c.id)));
 
   const characters: CharacterSyncStatus[] = all.map((character) => {
@@ -43,6 +45,7 @@ export function buildSyncStatus(): SyncStatusReport {
         tokenInvalid: invalidTokens.has(character.id),
       }),
       missingScopes: missingScopes(scopes.get(character.id) ?? [], ESI_SCOPES),
+      authSource: sources.get(character.id) ?? 'sso',
     };
   });
 

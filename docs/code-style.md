@@ -222,9 +222,12 @@ Rules that keep this intact:
   ```ts
   const { data, error, loading, reload } = useMcoData(
     () => mco.dashboard.summary(),
-    { onCharactersChanged: true },
+    { onCharactersChanged: ['sync', 'presence'] },
   );
   ```
+  Name the change domains the page shows (see architecture.md → Change events) rather
+  than `true`, so live-tracking ticks don't reload pages that don't show live data.
+  A component drawing a countdown calls **`useNow()`** so it stays current.
   A component that *streams* (`NotificationBell`, `SdeBanner`, `ActivityIndicator`)
   subscribes itself; the `onChanged`/`onProgress` channels return an unsubscribe
   function — call it from the `useEffect` cleanup. Format a caught error with

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'reac
 import { Link } from 'react-router-dom';
 import type { LocationEntry, NearestCharacterEntry, SystemSearchResult } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
+import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
 import { formatDate, formatSecurity, formatTimeUntil, securityTier } from '../lib/format';
 import { filterByGroup, memberIdSet, type GroupFilter } from '../lib/groups';
@@ -16,10 +17,17 @@ import {
   NEAREST_METRIC_LABELS,
   type NearestMetric,
 } from '../lib/nearestView';
+import BulkGroupBar from '../components/BulkGroupBar';
 import GroupSelect from '../components/GroupSelect';
 import TagSelect from '../components/TagSelect';
 import TargetSystemPicker from '../components/TargetSystemPicker';
 import { useCharacterContextMenu } from '../components/useCharacterContextMenu';
+
+/**
+ * What the board and the ranking show, so both reload on: synced data, a ship
+ * that moved, and the online dots / "Online only" filter.
+ */
+const LOCATION_CHANGES = ['sync', 'location', 'presence'] as const;
 
 /** Close enough to matter on the summary chip: a couple of minutes of gates. */
 const NEARBY_JUMPS = 5;
@@ -128,6 +136,8 @@ function NearestTable({
   loading: boolean;
   onRowContextMenu: (event: MouseEvent, characterId: number, characterName: string) => void;
 }) {
+  // The "Via" column's clone-jump cooldowns count down without a reload.
+  useNow();
   const columns = includesJumpClones ? 10 : 9;
   return (
     <>
@@ -269,7 +279,7 @@ export default function Location() {
       ]);
       return { board, charGroups, tags };
     },
-    { onCharactersChanged: true },
+    { onCharactersChanged: LOCATION_CHANGES },
   );
   const { board = [], charGroups = [], tags = [] } = data ?? {};
 
@@ -278,7 +288,7 @@ export default function Location() {
   const nearest = useMcoData(
     async () =>
       target === null ? null : await mco.location.nearest(target.solarSystemId, includeClones),
-    { deps: [target?.solarSystemId ?? null, includeClones], onCharactersChanged: true },
+    { deps: [target?.solarSystemId ?? null, includeClones], onCharactersChanged: LOCATION_CHANGES },
   );
   const reloadNearest = nearest.reload;
 
@@ -534,7 +544,21 @@ export default function Location() {
         <div className="detail-grid" data-testid="location-board">
           {groups.map((group) => (
             <div className="card" key={group.key}>
-              <SystemHeader group={group} />
+              <div className="location-card__head">
+                <SystemHeader group={group} />
+                {/* Members are the filtered card, so "Cyno" + "Jita" adds only the
+                    cyno alts sitting in Jita. Unknown locations aren't a place. */}
+                {group.systemId !== null && (
+                  <BulkGroupBar
+                    groups={charGroups}
+                    characterIds={group.members.map((m) => m.characterId)}
+                    scopeLabel={`shown in ${group.systemName ?? `system ${group.systemId}`}`}
+                    onApplied={reload}
+                    onError={setError}
+                    testId={`location-add-group-${group.systemId}`}
+                  />
+                )}
+              </div>
               <ul className="result-list">
                 {group.members.map((member) => (
                   <li

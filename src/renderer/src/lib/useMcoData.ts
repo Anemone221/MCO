@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { type CharacterChangeFilter, wantsReload } from './changeFilter';
 import { errorMessage, mco } from './ipc';
+
+export type { CharacterChangeFilter } from './changeFilter';
 
 export interface UseMcoDataOptions {
   /**
@@ -7,8 +10,13 @@ export interface UseMcoDataOptions {
    * Treated as an effect dependency list, so its length must be constant.
    */
   deps?: unknown[];
-  /** Also re-load when a background sync sweep updates character data. */
-  onCharactersChanged?: boolean;
+  /**
+   * Also re-load when character data changes in the background (sweep, live
+   * tracking, a sign-in's first sync). Name the kinds of data the page shows,
+   * e.g. `['sync', 'location']`, so a live-tracking tick that moved a ship
+   * doesn't reload the wallet. Read on every event, so an inline value is fine.
+   */
+  onCharactersChanged?: CharacterChangeFilter;
 }
 
 export interface McoData<T> {
@@ -52,6 +60,9 @@ export function useMcoData<T>(
   // the current props/state a caller captured in it.
   const loadRef = useRef(load);
   loadRef.current = load;
+  const filterRef = useRef(onCharactersChanged);
+  filterRef.current = onCharactersChanged;
+  const subscribes = onCharactersChanged !== false;
   // Only the newest run may write state; `alive` drops the results of a run
   // that outlived its page.
   const runId = useRef(0);
@@ -76,15 +87,17 @@ export function useMcoData<T>(
   useEffect(() => {
     alive.current = true;
     void reload();
-    const unsubscribe = onCharactersChanged
-      ? mco.characters.onChanged(() => void reload())
+    const unsubscribe = subscribes
+      ? mco.characters.onChanged((event) => {
+          if (wantsReload(filterRef.current, event)) void reload();
+        })
       : null;
     return () => {
       alive.current = false;
       unsubscribe?.();
     };
     // `load` is deliberately absent — see loadRef above.
-  }, [reload, onCharactersChanged, ...deps]);
+  }, [reload, subscribes, ...deps]);
 
   return { data, error, loading, reload, setData, setError };
 }

@@ -18,10 +18,15 @@ export interface ReauthEntry {
  * Every character whose login expired or whose token lacks a scope MCO now
  * asks for — expired logins first (those characters have stopped updating
  * altogether), then by name.
+ *
+ * Characters on the ESI Bridge are left out: their access is approved in the
+ * bridge's window (Settings → ESI Bridge), and an SSO sign-in here would
+ * quietly move them off the bridge.
  */
 export function reauthQueue(characters: readonly CharacterSyncStatus[]): ReauthEntry[] {
   const entries: ReauthEntry[] = [];
   for (const c of characters) {
+    if (c.authSource === 'bridge') continue;
     const expired = c.state === 'login-expired';
     if (!expired && c.missingScopes.length === 0) continue;
     entries.push({

@@ -21,6 +21,7 @@ function status(
     nextDueAt: null,
     state: 'ok',
     missingScopes: [],
+    authSource: 'sso',
     ...over,
   };
 }
@@ -42,6 +43,14 @@ describe('reauthQueue', () => {
       status(5, 'Expired', { state: 'login-expired' }),
     ]);
     expect(queue.map((e) => e.characterId)).toEqual([5, 4]);
+  });
+
+  it('leaves out characters on the ESI Bridge, whose access is approved there', () => {
+    const queue = reauthQueue([
+      status(1, 'Bridged', { authSource: 'bridge', missingScopes: ['esi-a.v1'] }),
+      status(2, 'Own login', { missingScopes: ['esi-a.v1'] }),
+    ]);
+    expect(queue.map((e) => e.characterId)).toEqual([2]);
   });
 
   it('puts expired logins first, then sorts by name', () => {

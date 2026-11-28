@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { CloneBoardEntry, EsiDataStatus, ImplantInfo } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
+import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
 import { formatDate, formatTimeUntil } from '../lib/format';
 import CharacterAvatar from '../components/CharacterAvatar';
@@ -163,7 +164,20 @@ function CloneRow({
   );
 }
 
-function LocationResults({ rows }: { rows: CloneAtLocation[] }) {
+function LocationResults({
+  rows,
+  busy,
+  onSetCritical,
+}: {
+  rows: CloneAtLocation[];
+  busy: boolean;
+  onSetCritical: (
+    characterId: number,
+    implants: ImplantInfo[],
+    critical: boolean,
+    label: string | null,
+  ) => void;
+}) {
   return (
     <table className="data-table" data-testid="clones-location-table">
       <thead>
@@ -204,12 +218,17 @@ function LocationResults({ rows }: { rows: CloneAtLocation[] }) {
                 ) : (
                   (row.cloneName ?? 'Jump clone')
                 )}
-                {row.critical && (
+                {row.implants.length > 0 && (
                   <>
                     {' '}
-                    <span className="chip chip--danger" title="Critical implant set">
-                      Critical
-                    </span>
+                    <CriticalCloneToggle
+                      implants={row.implants}
+                      critical={row.critical}
+                      busy={busy}
+                      onChange={(critical) =>
+                        onSetCritical(row.characterId, row.implants, critical, row.cloneName)
+                      }
+                    />
                   </>
                 )}
               </td>
@@ -250,9 +269,11 @@ export default function Clones() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const { data, error, loading, reload } = useMcoData(() => mco.clones.board(), {
-    onCharactersChanged: true,
+    onCharactersChanged: ['sync', 'implants'],
   });
   const board: CloneBoardEntry[] = data ?? [];
+  // Clone-jump cooldowns count down in both views; the rows read the clock.
+  useNow();
 
   const clones = useMemo(() => allClones(board), [board]);
   const locationOptions = useMemo(() => cloneLocations(clones), [clones]);
@@ -387,7 +408,13 @@ export default function Clones() {
       {actionError && <div className="error-box">{actionError}</div>}
 
       {board.length > 0 && locationActive ? (
-        <LocationResults rows={atLocation} />
+        <LocationResults
+          rows={atLocation}
+          busy={busy}
+          onSetCritical={(characterId, implants, critical, label) =>
+            void setCritical(characterId, implants, critical, label)
+          }
+        />
       ) : board.length === 0 ? (
         <div className="empty-state">
           <h3>No characters yet</h3>

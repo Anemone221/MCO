@@ -57,6 +57,18 @@ export interface Tag {
   color: string | null;
   /** Character ids that have this capability. */
   characterIds: number[];
+  /**
+   * Skills that hand this tag out automatically: a character with every one at
+   * (at least) its level is tagged after each sync. Empty for a hand-assigned tag.
+   */
+  skillRules: TagSkillRule[];
+}
+
+/** One skill requirement of a tag's auto-assign rule set. */
+export interface TagSkillRule {
+  skillTypeId: number;
+  /** 1..5, checked against the trained level (as fit analysis does). */
+  minLevel: number;
 }
 
 export interface SkillQueueEntry {
@@ -926,6 +938,8 @@ export interface CharacterSyncStatus {
   state: CharacterSyncState;
   /** Scopes from the app's current scope set that this character's token lacks. */
   missingScopes: string[];
+  /** Whether the character signs in through its own SSO login or reads ESI through the ESI Bridge. */
+  authSource: CharacterAuthSource;
 }
 
 /** Everything the Settings page's sync-status section shows. */
@@ -1440,4 +1454,70 @@ export interface MercenaryBoard {
   reportingCharacters: number;
   /** Planet ids still unresolved, so the page can say why an address reads "—". */
   unresolvedPlanets: number;
+}
+
+/** How a character reaches ESI: its own SSO login in MCO, or through the ESI Bridge. */
+export type CharacterAuthSource = 'sso' | 'bridge';
+
+/**
+ * Where MCO stands with the ESI Bridge.
+ * - `not-configured`: no bridge address set.
+ * - `unreachable`: the address is set but nothing answers `/healthz`.
+ * - `unregistered`: the bridge doesn't know this install (no key, or it was rejected).
+ * - `connected`: registered and answering.
+ */
+export type BridgeConnection = 'not-configured' | 'unreachable' | 'unregistered' | 'connected';
+
+/** An app-wide bridge permission: granted, waiting in the bridge's Requests view, or not asked yet. */
+export type BridgePermissionState = 'granted' | 'pending' | 'unknown';
+
+/**
+ * How much of MCO's scope set the user has approved for a character.
+ * `full` covers every standard scope; `partial` is a grant narrowed in the
+ * bridge's window; `none` is no grant at all (never approved, denied, revoked).
+ */
+export type BridgeGrantState = 'full' | 'partial' | 'none';
+
+/** One character, as the bridge and MCO see it together. */
+export interface BridgeCharacterRow {
+  id: number;
+  name: string;
+  /** The bridge's account name for it; null without `list_accounts`. */
+  bridgeAccountName: string | null;
+  /** MCO already tracks this character. */
+  tracked: boolean;
+  /** Its transport in MCO; null when untracked. */
+  authSource: CharacterAuthSource | null;
+  grant: BridgeGrantState;
+  /** MCO still stores its own SSO login for the character. */
+  hasSsoLogin: boolean;
+}
+
+/** Everything the Settings page's ESI Bridge section shows. */
+export interface BridgeOverview {
+  baseUrl: string | null;
+  connection: BridgeConnection;
+  /** Why the bridge can't be used right now, in words for the user; null when it can. */
+  problem: string | null;
+  /** The address is this machine — false means plain HTTP across the network. */
+  loopback: boolean;
+  permissions: { listCharacters: BridgePermissionState; listAccounts: BridgePermissionState };
+  /**
+   * The bridge's characters (all of them once `list_characters` is granted,
+   * otherwise only those MCO already has access to), plus any MCO character set
+   * to the bridge that the bridge no longer lists.
+   */
+  characters: BridgeCharacterRow[];
+}
+
+/** What "Use the bridge for these characters" did. */
+export interface BridgeAdoptResult {
+  /** Characters now reading ESI through the bridge. */
+  adopted: number[];
+  /** Asked for, but without a grant covering MCO's scopes yet. */
+  notGranted: number[];
+  /** Characters newly given an MCO account from their bridge account. */
+  accountsAssigned: number;
+  /** MCO accounts created to match a bridge account name. */
+  accountsCreated: number;
 }

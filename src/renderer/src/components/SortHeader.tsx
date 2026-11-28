@@ -35,7 +35,7 @@ export default function SortHeader({
       aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
       data-testid={testId}
     >
-      <button type="button" className="sort-button" onClick={onSort}>
+      <button type="button" className="sort-button plain" onClick={onSort}>
         {label}
         {active && <span className="sort-arrow">{dir === 'asc' ? '▲' : '▼'}</span>}
       </button>

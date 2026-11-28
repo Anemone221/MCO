@@ -10,6 +10,7 @@ import {
   setAutoCheckUpdate,
 } from '../../services/updateService';
 import { handle } from '../handle';
+import { formatRendererErrorReport } from '../../rendererHealth';
 
 /** App-level facts and the one native dialog the renderer is allowed to raise. */
 export function registerSystemChannels(getWindow: () => BrowserWindow | null): void {
@@ -19,6 +20,11 @@ export function registerSystemChannels(getWindow: () => BrowserWindow | null): v
   // sandboxed and a packaged build loads from file://, where the web API's
   // permission is not guaranteed.
   handle(IpcChannel.systemCopyText, (_event, text: string) => clipboard.writeText(text));
+  // Renderer failures land in the main log, the one Settings → Export logs
+  // can save; the renderer's own console goes nowhere a user can reach.
+  handle(IpcChannel.systemReportError, (_event, report: unknown) => {
+    console.error(formatRendererErrorReport(report));
+  });
   // `force` crosses as null when the renderer omits it (see preload's `call`).
   handle(IpcChannel.systemCheckUpdate, (_event, force: boolean | null) =>
     checkForUpdate(force ?? false),

@@ -115,7 +115,7 @@ export default function Mining() {
       ]);
       return { summary, groups, tags };
     },
-    { deps: [period.days], onCharactersChanged: true },
+    { deps: [period.days], onCharactersChanged: ['sync'] },
   );
   const { summary = null, groups = [], tags = [] } = data ?? {};
 

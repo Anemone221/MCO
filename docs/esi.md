@@ -264,6 +264,66 @@ Sweeps also **wave**: `syncCharacterList` processes characters in jittered batch
 `Promise.allSettled`, so any errors spread across the sweep instead of concentrating the
 whole error budget into one minute.
 
+## ESI Bridge (`esi/bridge.ts`, `esi/bridgeProtocol.ts`, `auth/bridgeStore.ts`, `services/bridgeService.ts`)
+
+[ESI Bridge](https://github.com/BOS-Development/esi-bridge) is a local proxy that holds
+the characters' SSO tokens so every tool on the machine reads ESI through it, and ESI
+keys live in one place instead of one copy per tool. Protocol reference:
+[IMPLEMENTING.md](https://github.com/BOS-Development/esi-bridge/blob/main/IMPLEMENTING.md).
+
+**Per character, not app-wide.** `characters.auth_source` is `sso` (MCO's own login, as
+above) or `bridge`. A roster can move over a few characters at a time; anything not on
+the bridge keeps working through SSO. Signing a character in through SSO again
+(`loginService`) sets it back to `sso`.
+
+**Transport switch in `esiGet`.** After the freshness-cache check, `bridgeRouteFor`
+decides where an *authenticated* request goes. For a bridge character it becomes
+`{base}/proxy/{characterId}{path}` with `X-Proxy-Api-Key`, no `Authorization`, no token
+refresh and no `If-None-Match` (the bridge forwards no request headers, so expired
+entries come back as a full 200, never a 304). `X-Compatibility-Date` is still sent for
+the day the bridge forwards it. **Public routes never use the bridge.** The cache key
+stays `ESI_BASE_URL + path`, so switching a character's transport keeps its cache.
+`bridgeRouteFor` throws before any request when the bridge isn't connected or the
+character has no grant on record: calling `/proxy` without a grant would put an empty,
+scope-less request in the bridge's window.
+
+**Telling the bridge's errors from ESI's.** ESI responses are relayed unchanged with
+ESI's JSON body (and its rate-limit headers, which the limiter observes as usual); the
+bridge's own errors are plain text. `classifyBridgeResponse` (pure, unit-tested) uses
+that:
+
+| Bridge says | MCO does |
+| --- | --- |
+| 401 (key rejected) | Drops the stored key (`forgetBridgeKey`); Settings offers to reconnect, which registers afresh. |
+| 403 (no grant) | Deletes the character's `bridge_grants` row and stops asking until a grants refresh restores it. |
+| 429 (shared error budget nearly spent) | App-wide backoff on the throttle budget, like a 420. |
+| 502 (no token / ESI unreachable) | Transient retry budget, then a "check the character in ESI Bridge" error. |
+| Connection refused | Transient retries, but **not** counted as a network failure: a bridge that's down says nothing about the internet. |
+
+**Keys and grants.** `POST /api/register` runs once per bridge address; the API key is
+encrypted with safeStorage in `bridge_registrations`, keyed by address, so switching
+addresses and back reuses the key and every approval tied to it. The active address is
+`app_settings['bridge.baseUrl']`. `GET /api/grants` is copied into `bridge_grants` by
+the Settings overview and by every hourly sweep (`refreshBridgeGrants`, before
+`syncDueCharacters`). For a bridge character `grantedScopes` reads that row instead of
+a JWT's `scp`, so every scope gate in the app works unchanged. The bridge's own token
+must also hold the scope; its fixed `LoginScopes` list covers all of MCO's, including
+the opt-in corp-blueprint scope.
+
+**Requesting access.** An approval *replaces* the grant's scopes, so
+`requestBridgeCharacterAccess` always sends the complete set (`scopesToRequest`):
+`ESI_SCOPES` plus any opt-in scope the character holds. The bridge has no push channel.
+The Settings panel polls every 3 s for at most 3 minutes, because a denied request
+looks exactly like a pending one, then offers to ask again. App-wide permissions have
+no read-only status endpoint, so their last answer is kept in
+`app_settings['bridge.permissions']` instead of re-asking on every visit. Having
+`list_accounts` lets "Use bridge" put characters with no MCO account into the account
+named like their bridge account (created if missing).
+
+**Not done yet:** mDNS discovery (`_esi-proxy._tcp`); the address is entered by hand,
+defaulting to `http://localhost:8085`. "Track alt corp" still signs the reader in through
+SSO.
+
 ## Connectivity (`esi/connectivity.ts`)
 
 Whether *background* work should go to the network at all. Nothing here blocks a

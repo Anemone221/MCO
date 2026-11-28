@@ -147,7 +147,7 @@ transaction makes an import all-or-nothing: the previous SDE stays fully usable 
 new one is completely in. Adding an abort timeout and comparing received bytes with
 `Content-Length` turns a hung or truncated download into a clear, retryable error.
 
-## 6. Renderer crash recovery — score 7
+## 6. Renderer crash recovery — score 7 — ✅ done
 
 _Partly carried over (release-review §3.5); the error boundary is new. Effort S._
 
@@ -233,7 +233,7 @@ most likely source of a silent failure. Adding Dependabot or Renovate for Electr
 the build chain is a few lines of configuration. Expect a first pass of findings to fix
 or annotate when the rules go on.
 
-## 12. Finer change events and ticking countdowns — score 5
+## 12. Finer change events and ticking countdowns — score 5 — ✅ done
 
 _Partly carried over (optimization.md §4); the countdown part is new. Effort M._
 

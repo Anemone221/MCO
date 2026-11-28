@@ -102,7 +102,19 @@ export interface FakeEve {
    * attempt is still recorded), until called again with false.
    */
   offline(value: boolean): void;
+  /**
+   * Answer every request whose URL starts with `origin` (e.g. a fake ESI
+   * Bridge) with `handler`. Cleared before each test like the ESI routes.
+   */
+  host(origin: string, handler: HostHandler): void;
 }
+
+export type HostHandler = (request: {
+  url: URL;
+  method: string;
+  headers: Headers;
+  body: string | null;
+}) => Response | Promise<Response>;
 
 function esiResponse(reply: EsiReply): Response {
   const status = reply.status ?? 200;
@@ -112,6 +124,9 @@ function esiResponse(reply: EsiReply): Response {
   if (reply.pages !== undefined) headers.set('x-pages', String(reply.pages));
   // 304 and friends carry no body, and `Response` refuses one.
   const body = status === 304 || status === 204 ? null : JSON.stringify(reply.body ?? null);
+  // As ESI does — and what lets the bridge client tell a relayed ESI error
+  // from the bridge's own plain-text ones.
+  if (body !== null && !headers.has('content-type')) headers.set('content-type', 'application/json');
   return new Response(body, { status, headers });
 }
 
@@ -126,6 +141,7 @@ export function useFakeEve(): FakeEve {
   const esiRequests: string[] = [];
   const tokenRequests: URLSearchParams[] = [];
   let offline = false;
+  const hosts = new Map<string, HostHandler>();
 
   const fake: FakeEve = {
     esi: (path, reply) => void esiRoutes.set(path, reply),
@@ -138,6 +154,7 @@ export function useFakeEve(): FakeEve {
     offline: (value) => {
       offline = value;
     },
+    host: (origin, handler) => void hosts.set(origin, handler),
   };
 
   beforeEach(() => {
@@ -146,6 +163,7 @@ export function useFakeEve(): FakeEve {
     esiRequests.length = 0;
     tokenRequests.length = 0;
     offline = false;
+    hosts.clear();
 
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -174,6 +192,17 @@ export function useFakeEve(): FakeEve {
             ? await route({ path, headers: new Headers(init?.headers) })
             : route;
         return esiResponse(reply);
+      }
+
+      for (const [origin, handler] of hosts) {
+        if (url.startsWith(origin)) {
+          return handler({
+            url: new URL(url),
+            method: init?.method ?? 'GET',
+            headers: new Headers(init?.headers),
+            body: typeof init?.body === 'string' ? init.body : null,
+          });
+        }
       }
 
       throw new Error(`Unexpected network request in a test: ${url}`);

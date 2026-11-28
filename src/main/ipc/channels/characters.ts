@@ -15,6 +15,7 @@ import {
 } from '../../services/characterSync';
 import { buildCharacterDetail } from '../../services/characterDetail';
 import { addCharacter, reauthorizeCharacter } from '../../services/loginService';
+import { initCharacterChanges, notifyCharactersChanged } from '../../services/characterChanges';
 import { handle } from '../handle';
 
 export function registerCharacterChannels(getWindow: () => BrowserWindow | null): void {
@@ -25,11 +26,15 @@ export function registerCharacterChannels(getWindow: () => BrowserWindow | null)
     getWindow()?.webContents.send(IpcChannel.charactersSyncProgress, progress);
   });
 
+  // The one sender of `characters:changed` — every background writer goes
+  // through notifyCharactersChanged, which batches and labels the event.
+  initCharacterChanges(getWindow);
+
   handle(IpcChannel.charactersRoster, () => buildRoster());
   // A sign-in whose first sync was left running tells the window when that
   // sync lands, the same way a background sweep does.
-  const onSynced = (): void => {
-    getWindow()?.webContents.send(IpcChannel.charactersChanged);
+  const onSynced = (characterId: number): void => {
+    notifyCharactersChanged('sync', [characterId]);
   };
 
   handle(IpcChannel.charactersAdd, (_event, deferSync: boolean | null) =>

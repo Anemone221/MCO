@@ -840,6 +840,73 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    // Skill rules that hand a tag out automatically: a character holding every
+    // rule's skill at (at least) its level gets the tag after each sync, and
+    // when the rules are saved (repositories/tags.ts `applyTagSkillRules`).
+    // Rules only ever add — skills don't untrain, and a hand-set tag on a
+    // character without the skills is the user's call.
+    //
+    // `tag_rule_opt_outs` remembers a rule-matched character the user untagged
+    // by hand, so the next sweep does not quietly put the tag back. Ticking the
+    // tag on again clears the opt-out.
+    version: 41,
+    name: 'tag_skill_rules',
+    sql: `
+      CREATE TABLE tag_skill_rules (
+        tag_id        INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        skill_type_id INTEGER NOT NULL,
+        min_level     INTEGER NOT NULL CHECK (min_level BETWEEN 1 AND 5),
+        PRIMARY KEY (tag_id, skill_type_id)
+      );
+
+      CREATE TABLE tag_rule_opt_outs (
+        tag_id       INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+        PRIMARY KEY (tag_id, character_id)
+      );
+    `,
+  },
+  {
+    // ESI Bridge: a local proxy that holds the characters' SSO tokens so every
+    // tool on the machine reads ESI through it instead of each running its own
+    // login (see docs/esi.md, "ESI Bridge").
+    //
+    // `bridge_registrations` keeps one API key per bridge URL, as the bridge's
+    // guide asks: a key is minted once per install and every approval the user
+    // gives is tied to it, so switching URLs and back must find the old key
+    // rather than register a second, permission-less app. The key is a bearer
+    // credential and is stored encrypted (safeStorage), like a refresh token.
+    // Which URL is active lives in app_settings ('bridge.baseUrl').
+    //
+    // `characters.auth_source` picks the transport per character, so a roster
+    // can move onto the bridge a few characters at a time and anything not on
+    // it keeps signing in through SSO.
+    //
+    // `bridge_grants` is the last-read GET /api/grants for characters MCO
+    // tracks: the scopes the user approved for MCO. It stands in for a token's
+    // `scp` claim (auth/token-store.ts `grantedScopes`), and a row that is
+    // missing means "no access", which stops sync before it asks the bridge.
+    version: 42,
+    name: 'esi_bridge',
+    sql: `
+      CREATE TABLE bridge_registrations (
+        base_url          TEXT PRIMARY KEY,
+        api_key_encrypted BLOB NOT NULL,
+        application_id    INTEGER,
+        registered_at     TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      ALTER TABLE characters ADD COLUMN auth_source TEXT NOT NULL DEFAULT 'sso'
+        CHECK (auth_source IN ('sso', 'bridge'));
+
+      CREATE TABLE bridge_grants (
+        character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+        scopes       TEXT NOT NULL,
+        checked_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

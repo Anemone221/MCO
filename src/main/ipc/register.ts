@@ -3,6 +3,7 @@ import { unhandledChannels } from './coverage';
 import { registeredChannels } from './handle';
 import { registerAccountChannels } from './channels/accounts';
 import { registerBlueprintChannels } from './channels/blueprints';
+import { registerBridgeChannels } from './channels/bridge';
 import { registerBoardChannels } from './channels/boards';
 import { registerCharacterChannels } from './channels/characters';
 import { registerCloneChannels } from './channels/clones';
@@ -43,6 +44,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   registerNotificationChannels();
   registerSystemChannels(getWindow);
   registerSettingsChannels(getWindow);
+  registerBridgeChannels();
 
   // A registrar that is declared but never called above wires nothing, and the
   // symptom is a page failing on invoke with "No handler registered" — far from

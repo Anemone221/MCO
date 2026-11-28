@@ -1000,6 +1000,14 @@ tr:focus-within .row-actions button {
   margin-top: 0.05rem;
 }
 
+/* System card heading with its bulk "+ Group" control at the far end. */
+.location-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 /* ---------- Empty / error states ---------- */
 
 .empty-state {
@@ -1028,6 +1036,28 @@ tr:focus-within .row-actions button {
   border-radius: 8px;
   padding: 0.6rem 1rem;
   font-size: 0.85rem;
+}
+
+/* A page (or the whole window) that threw while rendering — ErrorBoundary.tsx. */
+.page-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-width: 48rem;
+}
+
+.page-error h3,
+.page-error p {
+  margin: 0;
+}
+
+.page-error__stack {
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0.4rem 0 0;
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Same shape as .error-box in amber: nothing has failed, but something is
@@ -1388,6 +1418,29 @@ details.clone-block > p {
 }
 
 /* Group member picker: a dense, scrollable checkbox grid over the roster. */
+/* Tags page: a tag's auto-assign skill rules, one compact row each. */
+.tag-auto {
+  margin: 0.4rem 0 0;
+}
+
+.tag-rules__list {
+  list-style: none;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.tag-rules__list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.1rem 0;
+}
+
+.tag-rules__list li span {
+  flex: 1;
+}
+
 .member-checklist {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

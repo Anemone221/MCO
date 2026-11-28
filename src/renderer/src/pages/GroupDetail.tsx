@@ -26,7 +26,7 @@ export default function GroupDetail() {
       ]);
       return { detail, fits, plans, roster };
     },
-    { deps: [groupId], onCharactersChanged: true },
+    { deps: [groupId], onCharactersChanged: ['sync', 'location', 'implants'] },
   );
   const { detail = null, fits = [], plans = [], roster = [] } = data ?? {};
 

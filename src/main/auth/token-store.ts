@@ -1,5 +1,11 @@
 import { safeStorage } from 'electron';
 import { getToken, listTokenScopes, saveToken, updateAccessToken } from '../db/repositories/tokens';
+import {
+  getAuthSource,
+  getBridgeGrantScopes,
+  listAuthSources,
+  listBridgeGrantScopes,
+} from '../db/repositories/bridge';
 import { UserFacingError } from '../errors';
 import { decodeJwtPayload, scopesFromPayload } from './jwt';
 
@@ -82,6 +88,9 @@ function scopesFor(characterId: number, accessToken: string | null, recorded: st
  * which point the reward is that ESI answers the resulting call with a 403.
  */
 export function grantedScopes(characterId: number): string[] {
+  // A character on the ESI Bridge has no token of its own in play: what the
+  // user approved for MCO in the bridge's window is the grant.
+  if (getAuthSource(characterId) === 'bridge') return getBridgeGrantScopes(characterId) ?? [];
   const stored = getToken(characterId);
   if (!stored) {
     scopeMemo.delete(characterId);
@@ -96,8 +105,13 @@ export function grantedScopes(characterId: number): string[] {
  */
 export function grantedScopesByCharacter(): Map<number, string[]> {
   const result = new Map<number, string[]>();
+  const sources = listAuthSources();
   for (const row of listTokenScopes()) {
+    if (sources.get(row.characterId) === 'bridge') continue;
     result.set(row.characterId, scopesFor(row.characterId, row.accessToken, row.scopes));
+  }
+  for (const [characterId, scopes] of listBridgeGrantScopes()) {
+    if (sources.get(characterId) === 'bridge') result.set(characterId, scopes);
   }
   return result;
 }

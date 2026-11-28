@@ -1,4 +1,5 @@
 import { IpcChannel } from '@shared/ipc';
+import type { TagSkillRule } from '@shared/types';
 import {
   addTagToCharacter,
   addTagToCharacters,
@@ -9,6 +10,7 @@ import {
   removeTagFromCharacters,
   renameTag,
   setTagColor,
+  setTagSkillRules,
 } from '../../db/repositories/tags';
 import { handle } from '../handle';
 
@@ -33,5 +35,8 @@ export function registerTagChannels(): void {
   );
   handle(IpcChannel.tagsRemoveMember, (_event, tagId: number, characterId: number) =>
     removeTagFromCharacter(tagId, characterId),
+  );
+  handle(IpcChannel.tagsSetSkillRules, (_event, tagId: number, rules: TagSkillRule[]) =>
+    setTagSkillRules(tagId, rules),
   );
 }

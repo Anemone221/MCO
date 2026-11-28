@@ -70,6 +70,11 @@ Key invariants:
   buckets from `X-Ratelimit-*`), and retries. Never `fetch`
   ESI directly. Paginated routes use its sibling `esiGetPaged`, which pages by ESI's
   `X-Pages` — never write a page loop that infers the end from a short page or a 404.
+- **ESI Bridge is a transport, chosen per character inside `esiGet`.** A character
+  with `auth_source = 'bridge'` has its authenticated calls sent through the local ESI
+  Bridge proxy (`auth/bridgeStore.ts` `bridgeRouteFor`). Its scopes come from
+  `bridge_grants`, not a JWT. Services never branch on the transport. Public routes
+  always go to ESI directly. See [docs/esi.md](docs/esi.md#esi-bridge-esibridgets-esibridgeprotocolts-authbridgestorets-servicesbridgeservicets).
 - **One process per profile** (single-instance lock): EVE SSO rotates refresh tokens on
   every refresh, so two processes racing a refresh would invalidate the token family.
 - **Refresh tokens are encrypted at rest** with Electron `safeStorage`; the client_id is

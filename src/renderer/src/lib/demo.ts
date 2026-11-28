@@ -1,4 +1,5 @@
 import type {
+  BridgeOverview,
   AccountBucket,
   AppInfo,
   AppNotification,
@@ -530,6 +531,17 @@ export function demoSyncStatus(report: SyncStatusReport): SyncStatusReport {
       ...c,
       characterName: demoCharacterName(c.characterId, c.characterName),
       accountLabel: demoAccountLabel(c.accountLabel),
+    })),
+  };
+}
+
+export function demoBridgeOverview(overview: BridgeOverview): BridgeOverview {
+  return {
+    ...overview,
+    characters: overview.characters.map((c) => ({
+      ...c,
+      name: demoCharacterName(c.id, c.name),
+      bridgeAccountName: demoAccountLabel(c.bridgeAccountName),
     })),
   };
 }

@@ -1,28 +1,261 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { RosterEntry, Tag } from '@shared/types';
+import type { RosterEntry, Tag, TagSkillRule } from '@shared/types';
+import { romanLevel } from '../lib/format';
 import { errorMessage, mco } from '../lib/ipc';
 import { useMcoData } from '../lib/useMcoData';
+
+/** A trainable skill as the rule editor offers it. */
+interface SkillOption {
+  skillTypeId: number;
+  name: string;
+}
+
+const LEVELS = [1, 2, 3, 4, 5];
+
+function skillLabel(skillTypeId: number, skillNames: Map<number, string>): string {
+  return skillNames.get(skillTypeId) ?? `Skill ${skillTypeId}`;
+}
+
+/** "Cynosural Field Theory V, Recon Ships IV" — a tag's rules on one line. */
+function describeRules(rules: TagSkillRule[], skillNames: Map<number, string>): string {
+  return rules
+    .map((r) => `${skillLabel(r.skillTypeId, skillNames)} ${romanLevel(r.minLevel)}`)
+    .join(', ');
+}
+
+/** Same rules, ignoring order — drives the editor's "nothing to save" state. */
+function sameRules(a: TagSkillRule[], b: TagSkillRule[]): boolean {
+  if (a.length !== b.length) return false;
+  const levels = new Map(a.map((r) => [r.skillTypeId, r.minLevel]));
+  return b.every((r) => levels.get(r.skillTypeId) === r.minLevel);
+}
+
+/**
+ * Dialog for the skills that hand a tag out automatically. Every rule must be
+ * met (trained level), and saving applies them to the whole roster at once;
+ * after that they are re-checked whenever a character syncs. A dialog rather
+ * than inline on the card so the tag grid keeps one row height however many
+ * skills a tag has. It stays open after saving to report how many characters
+ * the rules tagged.
+ */
+function TagRuleEditor({
+  tag,
+  skills,
+  skillNames,
+  busy,
+  onSave,
+  onClose,
+}: {
+  tag: Tag;
+  skills: SkillOption[];
+  skillNames: Map<number, string>;
+  busy: boolean;
+  /** Resolves to how many characters the new rules tagged, or null when saving failed. */
+  onSave: (rules: TagSkillRule[]) => Promise<number | null>;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<TagSkillRule[]>(tag.skillRules);
+  const [skillText, setSkillText] = useState('');
+  const [level, setLevel] = useState(5);
+  const [note, setNote] = useState<string | null>(null);
+  const dirty = !sameRules(draft, tag.skillRules);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // A save result describes the draft it saved; editing again makes it stale.
+  useEffect(() => setNote(null), [draft]);
+
+  function save(): void {
+    const rules = draft;
+    void onSave(rules).then((added) => {
+      setNote(
+        added === null
+          ? 'Saving failed — the error is shown on the Tags page.'
+          : rules.length === 0
+            ? 'Skill rules removed; existing tags were kept.'
+            : `Rules saved: ${added} character(s) newly tagged.`,
+      );
+    });
+  }
+
+  const byName = useMemo(
+    () => new Map(skills.map((s) => [s.name.toLowerCase(), s.skillTypeId])),
+    [skills],
+  );
+  const listId = `tag-rule-skills-${tag.id}`;
+  const pickedId = byName.get(skillText.trim().toLowerCase());
+
+  function addRule(): void {
+    if (pickedId === undefined) return;
+    setDraft((prev) => [
+      ...prev.filter((r) => r.skillTypeId !== pickedId),
+      { skillTypeId: pickedId, minLevel: level },
+    ]);
+    setSkillText('');
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="modal tag-rules"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Skill rules for ${tag.name}`}
+        data-testid={`tag-rules-${tag.id}`}
+      >
+        <div className="bucket-head">
+          <h3>Skill rules · {tag.name}</h3>
+          <button type="button" className="ghost btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <p className="muted">
+          Characters with <em>all</em> of these skills at (at least) the level shown get this tag:
+          now, and after every sync from then on, new characters included. Rules only add the tag;
+          untick a character by hand and it stays off.
+        </p>
+        {draft.length === 0 ? (
+          <p className="muted">No rules. This tag is assigned by hand only.</p>
+        ) : (
+          <ul className="tag-rules__list modal__body">
+            {draft.map((rule) => (
+              <li key={rule.skillTypeId}>
+                <span>{skillLabel(rule.skillTypeId, skillNames)}</span>
+                <select
+                  value={rule.minLevel}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const minLevel = Number(e.target.value);
+                    setDraft((prev) =>
+                      prev.map((r) => (r.skillTypeId === rule.skillTypeId ? { ...r, minLevel } : r)),
+                    );
+                  }}
+                  aria-label="Minimum level"
+                >
+                  {LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {romanLevel(l)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => setDraft((prev) => prev.filter((r) => r !== rule))}
+                  aria-label="Remove rule"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="toolbar__actions">
+          <input
+            list={listId}
+            value={skillText}
+            placeholder={
+              skills.length > 0 ? 'Skill (e.g. Cynosural Field Theory)' : 'Import the SDE to pick skills'
+            }
+            disabled={busy || skills.length === 0}
+            onChange={(e) => setSkillText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') addRule();
+            }}
+            data-testid={`tag-rule-skill-${tag.id}`}
+          />
+          <datalist id={listId}>
+            {skills.map((s) => (
+              <option key={s.skillTypeId} value={s.name} />
+            ))}
+          </datalist>
+          <select
+            value={level}
+            disabled={busy}
+            onChange={(e) => setLevel(Number(e.target.value))}
+            aria-label="Level for new rule"
+          >
+            {LEVELS.map((l) => (
+              <option key={l} value={l}>
+                {romanLevel(l)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="ghost btn-sm"
+            disabled={busy || pickedId === undefined}
+            onClick={addRule}
+            data-testid={`tag-rule-add-${tag.id}`}
+          >
+            Add skill
+          </button>
+        </div>
+        <div className="toolbar__actions">
+          <button
+            type="button"
+            className="btn-sm"
+            disabled={busy || !dirty}
+            onClick={save}
+            data-testid={`tag-rule-save-${tag.id}`}
+          >
+            Save rules
+          </button>
+          <button type="button" className="ghost btn-sm" disabled={busy} onClick={onClose}>
+            {dirty ? 'Cancel' : 'Close'}
+          </button>
+          {note && (
+            <span className="muted" data-testid={`tag-rules-note-${tag.id}`}>
+              {note}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function TagCard({
   tag,
   roster,
+  skills,
+  skillNames,
   busy,
   onRename,
   onSetColor,
   onRemove,
   onToggleMember,
+  onSaveRules,
 }: {
   tag: Tag;
   roster: RosterEntry[];
+  skills: SkillOption[];
+  skillNames: Map<number, string>;
   busy: boolean;
   onRename: (name: string) => void;
   onSetColor: (color: string | null) => void;
   onRemove: () => void;
   onToggleMember: (characterId: number, member: boolean) => void;
+  /** Resolves to how many characters the new rules tagged, or null when saving failed. */
+  onSaveRules: (rules: TagSkillRule[]) => Promise<number | null>;
 }) {
   const [name, setName] = useState(tag.name);
   const [editing, setEditing] = useState(false);
+  const [editingRules, setEditingRules] = useState(false);
   const [search, setSearch] = useState('');
+  const auto = tag.skillRules.length > 0;
 
   useEffect(() => {
     setName(tag.name);
@@ -77,11 +310,40 @@ function TagCard({
           >
             {editing ? 'Done' : 'Assign'}
           </button>
+          <button
+            type="button"
+            className="ghost btn-sm"
+            onClick={() => setEditingRules(true)}
+            data-testid={`edit-tag-rules-${tag.id}`}
+          >
+            Skill rules
+          </button>
           <button type="button" className="danger btn-sm" disabled={busy} onClick={onRemove}>
             Delete
           </button>
         </div>
       </div>
+
+      {/* One fixed line whatever the rules are, so every card in the grid
+          lines up; the skills themselves are a hover (or the dialog) away. */}
+      <p
+        className="muted tag-auto"
+        title={auto ? describeRules(tag.skillRules, skillNames) : 'Assigned by hand only'}
+        data-testid={`tag-rules-summary-${tag.id}`}
+      >
+        Auto: {auto ? 'Yes' : 'No'}
+      </p>
+
+      {editingRules && (
+        <TagRuleEditor
+          tag={tag}
+          skills={skills}
+          skillNames={skillNames}
+          busy={busy}
+          onClose={() => setEditingRules(false)}
+          onSave={onSaveRules}
+        />
+      )}
 
       {editing && (
         <>
@@ -124,11 +386,32 @@ export default function Tags() {
   const [newTag, setNewTag] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const { data, error, reload, setError } = useMcoData(async () => {
-    const [tags, roster] = await Promise.all([mco.tags.list(), mco.characters.roster()]);
-    return { tags, roster };
-  });
-  const { tags = [], roster = [] } = data ?? {};
+  // Re-read on characters:changed so tags a sync auto-assigned show up live.
+  const { data, error, reload, setError } = useMcoData(
+    async () => {
+      const [tags, roster, catalog] = await Promise.all([
+        mco.tags.list(),
+        mco.characters.roster(),
+        mco.plans.skillCatalog(),
+      ]);
+      return { tags, roster, catalog };
+    },
+    { onCharactersChanged: ['sync'] },
+  );
+  const { tags = [], roster = [], catalog = [] } = data ?? {};
+
+  const skillNames = useMemo(
+    () => new Map(catalog.map((s) => [s.skillTypeId, s.name])),
+    [catalog],
+  );
+  const skills = useMemo<SkillOption[]>(
+    () =>
+      catalog
+        .filter((s) => s.published)
+        .map((s) => ({ skillTypeId: s.skillTypeId, name: s.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [catalog],
+  );
 
   async function run(action: () => Promise<unknown>): Promise<void> {
     setBusy(true);
@@ -164,6 +447,14 @@ export default function Tags() {
     void run(() => mco.tags.remove(tag.id));
   }
 
+  async function saveRules(tagId: number, rules: TagSkillRule[]): Promise<number | null> {
+    let added: number | null = null;
+    await run(async () => {
+      added = await mco.tags.setSkillRules(tagId, rules);
+    });
+    return added;
+  }
+
   function toggleMember(tagId: number, characterId: number, member: boolean): void {
     void run(() =>
       member
@@ -182,7 +473,9 @@ export default function Tags() {
         <h3>Add tag</h3>
         <p className="muted">
           A tag is a capability — what a character <em>can do</em> (e.g. "Cyno", "Hyper HIC",
-          "Fax", "Command Boost"). Tags stay with the character across every group.
+          "Fax", "Command Boost"). Tags stay with the character across every group. Give a tag
+          skill rules and every character with those skills is tagged automatically, including
+          characters added later.
         </p>
         <div className="toolbar__actions">
           <input
@@ -218,11 +511,14 @@ export default function Tags() {
               key={tag.id}
               tag={tag}
               roster={roster}
+              skills={skills}
+              skillNames={skillNames}
               busy={busy}
               onRename={(name) => void run(() => mco.tags.rename(tag.id, name))}
               onSetColor={(color) => void run(() => mco.tags.setColor(tag.id, color))}
               onRemove={() => void removeTag(tag)}
               onToggleMember={(characterId, member) => toggleMember(tag.id, characterId, member)}
+              onSaveRules={(rules) => saveRules(tag.id, rules)}
             />
           ))}
         </div>

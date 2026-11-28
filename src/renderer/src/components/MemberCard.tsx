@@ -8,10 +8,11 @@ import type {
 import { formatSp, formatTimeUntil, romanLevel } from '../lib/format';
 import { medicalCloneMismatch, summarizeQueue } from '../lib/groupView';
 import { formatCost, loadCostView, type CostSystem } from '../lib/costView';
+import { useNow } from '../lib/useNow';
 import CharacterAvatar from './CharacterAvatar';
 
 function QueueLine({ member }: { member: GroupMemberStatus }) {
-  const queue = summarizeQueue(member.queueLength, member.queueEndDate);
+  const queue = summarizeQueue(member.queueLength, member.queueEndDate, useNow());
   switch (queue.state) {
     case 'empty':
       return <span className="muted">—</span>;

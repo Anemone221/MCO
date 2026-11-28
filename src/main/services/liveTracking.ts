@@ -1,4 +1,3 @@
-import { IpcChannel } from '@shared/ipc';
 import { SCOPE_READ_IMPLANTS, SCOPE_READ_ONLINE } from '../config';
 import { grantedScopesByCharacter } from '../auth/token-store';
 import { findCriticalMatch, implantSetKey } from '../clones/criticalImplants';
@@ -25,6 +24,7 @@ import {
   getCharacterShip,
 } from '../esi/endpoints';
 import { observeDocking, type ExposureState } from '../notifications/criticalUndock';
+import { notifyCharactersChanged } from './characterChanges';
 import { deliverNotifications, type GetWindow } from './notificationDelivery';
 import { resolveStructures } from './structureService';
 
@@ -90,14 +90,14 @@ function trackableCharacters(): Map<number, string> {
   return new Map(listCharacters().filter((c) => !invalid.has(c.id)).map((c) => [c.id, c.name]));
 }
 
-/** Poll `/online` for everyone; returns true when any character's status changed. */
-async function pollPresence(): Promise<boolean> {
+/** Poll `/online` for everyone; returns the characters whose status changed. */
+async function pollPresence(): Promise<number[]> {
   const previous = new Map(listCharacterOnline().map((o) => [o.characterId, o.online]));
   const scopes = grantedScopesByCharacter();
   const ids = [...trackableCharacters().keys()].filter((id) =>
     scopes.get(id)?.includes(SCOPE_READ_ONLINE),
   );
-  let changed = false;
+  const changed: number[] = [];
 
   await Promise.all(
     ids.map(async (characterId) => {
@@ -109,7 +109,7 @@ async function pollPresence(): Promise<boolean> {
           status.last_login ?? null,
           status.last_logout ?? null,
         );
-        if (previous.get(characterId) !== status.online) changed = true;
+        if (previous.get(characterId) !== status.online) changed.push(characterId);
         // Logged off: the next login starts a fresh exposure history.
         if (!status.online) exposures.delete(characterId);
       } catch (err) {
@@ -130,13 +130,19 @@ interface TickSnapshot {
   criticalSets: Map<number, CriticalImplantSetRow[]>;
 }
 
-/** Observe one online character; returns true when stored data changed. */
+/** What one observation changed in stored data. */
+interface Observed {
+  implants: boolean;
+  location: boolean;
+}
+
+/** Observe one online character; reports which stored data changed. */
 async function observeCharacter(
   characterId: number,
   snapshot: TickSnapshot,
   getWindow: GetWindow,
-): Promise<boolean> {
-  let changed = false;
+): Promise<Observed> {
+  const changed: Observed = { implants: false, location: false };
 
   // Implants first: when the undock check below runs, it should see the pod
   // the character is wearing now, not the one from before a clone jump.
@@ -145,7 +151,7 @@ async function observeCharacter(
     const fresh = await getCharacterImplants(characterId);
     if (implantSetKey(fresh) !== implantSetKey(implants)) {
       replaceActiveImplants(characterId, fresh);
-      changed = true;
+      changed.implants = true;
     }
     implants = fresh;
   }
@@ -172,7 +178,7 @@ async function observeCharacter(
     prev.shipName !== next.shipName
   ) {
     upsertCharacterLocation(next);
-    changed = true;
+    changed.location = true;
     if (next.structureId !== null) await resolveStructures(characterId, [next.structureId]);
   }
 
@@ -224,12 +230,13 @@ function warnIfCritical(
   );
 }
 
-async function runPresenceTick(getWindow: GetWindow): Promise<void> {
+async function runPresenceTick(): Promise<void> {
   if (presenceInFlight) return;
   if (connectivity.shouldSkip('presence polling')) return;
   presenceInFlight = true;
   try {
-    if (await pollPresence()) getWindow()?.webContents.send(IpcChannel.charactersChanged);
+    const changed = await pollPresence();
+    if (changed.length > 0) notifyCharactersChanged('presence', changed);
   } catch (err) {
     console.error('[live] presence tick failed:', err);
   } finally {
@@ -259,15 +266,22 @@ async function runActiveTick(getWindow: GetWindow): Promise<void> {
     const results = await Promise.allSettled(
       online.map((id) => observeCharacter(id, snapshot, getWindow)),
     );
-    let changed = false;
+    const moved: number[] = [];
+    const repodded: number[] = [];
     for (const [i, r] of results.entries()) {
-      if (r.status === 'fulfilled') changed ||= r.value;
-      else console.warn(`[live] observe failed for character ${online[i]}:`, r.reason);
+      const id = online[i]!;
+      if (r.status === 'rejected') {
+        console.warn(`[live] observe failed for character ${id}:`, r.reason);
+        continue;
+      }
+      if (r.value.location) moved.push(id);
+      if (r.value.implants) repodded.push(id);
     }
-    // Only on a real change: every open page reloads on this event, and an
-    // unchanged character docked in a station would otherwise cost a full
-    // reload every 20 seconds.
-    if (changed) getWindow()?.webContents.send(IpcChannel.charactersChanged);
+    // Only on a real change: pages reload on this event, and an unchanged
+    // character docked in a station would otherwise cost a reload every 20 s.
+    // Labelled by kind, so a page that shows neither (Wallet, Mining…) skips it.
+    if (moved.length > 0) notifyCharactersChanged('location', moved);
+    if (repodded.length > 0) notifyCharactersChanged('implants', repodded);
   } catch (err) {
     console.error('[live] active tick failed:', err);
   } finally {
@@ -277,8 +291,8 @@ async function runActiveTick(getWindow: GetWindow): Promise<void> {
 
 function armLoops(getWindow: GetWindow): void {
   if (presenceTimer) return;
-  startupTimer = setTimeout(() => void runPresenceTick(getWindow), PRESENCE_STARTUP_DELAY_MS);
-  presenceTimer = setInterval(() => void runPresenceTick(getWindow), PRESENCE_INTERVAL_MS);
+  startupTimer = setTimeout(() => void runPresenceTick(), PRESENCE_STARTUP_DELAY_MS);
+  presenceTimer = setInterval(() => void runPresenceTick(), PRESENCE_INTERVAL_MS);
   activeTimer = setInterval(() => void runActiveTick(getWindow), ACTIVE_INTERVAL_MS);
 }
 
@@ -319,8 +333,8 @@ export function startLiveTracking(getWindow: GetWindow): void {
  * active loop before it polls them. A no-op while the loops are not armed.
  */
 export function runPresenceNow(): Promise<void> {
-  if (!presenceTimer || !currentGetWindow) return Promise.resolve();
-  return runPresenceTick(currentGetWindow);
+  if (!presenceTimer) return Promise.resolve();
+  return runPresenceTick();
 }
 
 export function stopLiveTracking(): void {

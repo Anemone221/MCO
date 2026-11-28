@@ -73,6 +73,7 @@ import {
   type QueueRow,
 } from '../db/repositories/skills';
 import { getSystems, getTypeNames } from '../db/repositories/sde';
+import { applyTagSkillRules } from '../db/repositories/tags';
 import { pendingQueue } from '../skills/queue';
 import { resolveStructures } from './structureService';
 import { resolvePlanets } from './planetService';
@@ -358,6 +359,16 @@ export async function syncCharacter(characterId: number): Promise<void> {
   await resolveStructures(characterId, structureIds);
   // Deduped and resolve-once inside the service; never throws.
   await resolvePlanets(planetIds);
+
+  // Skill-driven tags: the skills were just rewritten, so this is the moment a
+  // character can newly meet a tag's rules — whether it was just added or has
+  // finished training since the last sweep. Best-effort, like the tasks above.
+  try {
+    const added = applyTagSkillRules(characterId);
+    if (added > 0) console.log(`[sync] auto-tagged character ${characterId} with ${added} tag(s)`);
+  } catch (err) {
+    console.warn(`Tag rule check failed for character ${characterId}:`, err);
+  }
 
   touchRefreshed(characterId);
 }

@@ -1,6 +1,10 @@
 import { ESI_BASE_URL, ESI_COMPATIBILITY_DATE, USER_AGENT } from '../config';
 import { refreshAccessToken } from '../auth/esi-oauth';
 import { getValidCachedAccessToken } from '../auth/token-store';
+import { bridgeRouteFor, forgetBridgeKey } from '../auth/bridgeStore';
+import { deleteBridgeGrant } from '../db/repositories/bridge';
+import { BridgeError } from './bridge';
+import { BRIDGE_API_KEY_HEADER, bridgeProxyUrl, classifyBridgeResponse } from './bridgeProtocol';
 import { getCached, isFresh, putCached } from '../db/repositories/esiCache';
 import { connectivity } from './connectivity';
 import { rateLimiter } from './rate-limiter';
@@ -108,6 +112,14 @@ async function esiGetResponse<T>(path: string, options: GetOptions): Promise<Esi
     return { data: JSON.parse(cached!.body) as T, pages: cached!.pages };
   }
 
+  // Which way the request goes: straight to ESI with the character's own
+  // token, or through the ESI Bridge. Resolved after the cache check so a fresh
+  // hit costs nothing, and throws (before any request) for a bridge character
+  // MCO has no access for. Public routes never use the bridge: they need no
+  // token, and the bridge would only add a hop and drop the compatibility date.
+  const bridge = characterId !== undefined ? bridgeRouteFor(characterId) : null;
+  const requestUrl = bridge ? bridgeProxyUrl(bridge.baseUrl, characterId!, path) : url;
+
   let refreshed = false;
   let retries = 0;
   let throttleWaits = 0;
@@ -130,18 +142,27 @@ async function esiGetResponse<T>(path: string, options: GetOptions): Promise<Esi
         Accept: 'application/json',
         'X-Compatibility-Date': ESI_COMPATIBILITY_DATE,
       };
-      if (cached?.etag) headers['If-None-Match'] = cached.etag;
-      if (characterId !== undefined) {
-        headers['Authorization'] = `Bearer ${await accessTokenFor(characterId)}`;
+      if (bridge) {
+        // The bridge adds the token. It forwards no request headers to ESI
+        // (so no If-None-Match: a stale entry comes back as a full 200), but
+        // X-Compatibility-Date stays above for the day it starts forwarding.
+        headers[BRIDGE_API_KEY_HEADER] = bridge.apiKey;
+      } else {
+        if (cached?.etag) headers['If-None-Match'] = cached.etag;
+        if (characterId !== undefined) {
+          headers['Authorization'] = `Bearer ${await accessTokenFor(characterId)}`;
+        }
       }
 
       const startedAt = Date.now();
       let res: Response;
       try {
-        res = await fetchWithTimeout(url, headers);
+        res = await fetchWithTimeout(requestUrl, headers);
       } catch (err) {
         // Network error or timeout — transient, retry within the transient budget.
-        connectivity.noteNetworkFailure();
+        // A bridge that isn't answering says nothing about the internet, so it
+        // must not trip the offline guard that stops the whole sweep.
+        if (!bridge) connectivity.noteNetworkFailure();
         const timedOut = err instanceof Error && err.name === 'AbortError';
         const ms = Date.now() - startedAt;
         recordEvent({
@@ -154,6 +175,12 @@ async function esiGetResponse<T>(path: string, options: GetOptions): Promise<Esi
         });
         if (retries >= MAX_RETRIES) {
           recordEvent({ kind: 'give-up', path, characterId, detail: `${MAX_RETRIES} transient retries` });
+          if (bridge) {
+            throw new BridgeError(
+              'unreachable',
+              `ESI Bridge isn't answering at ${bridge.baseUrl}. Start ESI Bridge, or check the address in Settings.`,
+            );
+          }
           throw new Error(`ESI GET ${path} failed after ${MAX_RETRIES} retries: ${String(err)}`);
         }
         retries += 1;
@@ -161,6 +188,71 @@ async function esiGetResponse<T>(path: string, options: GetOptions): Promise<Esi
         continue;
       }
       const ms = Date.now() - startedAt;
+
+      // The bridge's own refusals (plain-text bodies) mean something other
+      // than ESI's, and none of them is a reason to refresh a token.
+      const kind = bridge ? classifyBridgeResponse(res.status, res.headers.get('content-type')) : 'esi';
+      if (bridge && kind !== 'esi') {
+        recordStatus(res.status);
+        const detail = (await res.text().catch(() => '')).trim().slice(0, 200);
+        if (kind === 'proxy-auth') {
+          // The bridge forgot this install (e.g. its database was replaced).
+          // The key will never work again; dropping it lets Settings offer to
+          // register afresh instead of every request failing the same way.
+          forgetBridgeKey(bridge.baseUrl);
+          recordEvent({ kind: 'give-up', path, characterId, status: res.status, detail: 'bridge rejected the API key' });
+          throw new BridgeError(
+            'unauthorized',
+            'ESI Bridge no longer recognizes MCO. Reconnect it in Settings → ESI Bridge.',
+          );
+        }
+        if (kind === 'proxy-no-grant') {
+          // Revoked or narrowed in the bridge's window. Forgetting the grant
+          // makes the character read "scope missing" and stops sync asking
+          // again until the next grants refresh says otherwise.
+          deleteBridgeGrant(characterId!);
+          recordEvent({ kind: 'give-up', path, characterId, status: res.status, detail: 'bridge has no grant' });
+          throw new BridgeError(
+            'no-access',
+            'ESI Bridge has not approved MCO for this character. Request access in Settings → ESI Bridge.',
+          );
+        }
+        if (kind === 'proxy-throttle') {
+          // Every app on the bridge shares one ESI error budget; back off the
+          // whole client, on the throttle budget like a 420.
+          rateLimiter.backoffFromHeaders(res.headers, THROTTLE_FALLBACK_SECONDS);
+          if (throttleWaits >= MAX_THROTTLE_WAITS) {
+            recordEvent({ kind: 'give-up', path, characterId, status: res.status, detail: `bridge throttled past ${MAX_THROTTLE_WAITS} backoffs` });
+            throw new Error(`ESI Bridge GET ${path} throttled: gave up after ${MAX_THROTTLE_WAITS} backoffs`);
+          }
+          throttleWaits += 1;
+          recordEvent({
+            kind: 'throttle',
+            path,
+            characterId,
+            status: res.status,
+            attempt: throttleWaits,
+            backoffSeconds: Math.ceil(rateLimiter.backoffMs / 1000),
+            detail: 'ESI Bridge paused calls (shared error budget)',
+          });
+          continue;
+        }
+        if (kind === 'proxy-upstream') {
+          if (retries >= MAX_RETRIES) {
+            recordEvent({ kind: 'give-up', path, characterId, status: res.status, detail: `bridge: ${detail}` });
+            throw new BridgeError(
+              'upstream',
+              'ESI Bridge could not reach ESI for this character. If it keeps happening, check the character in ESI Bridge.',
+            );
+          }
+          retries += 1;
+          recordEvent({ kind: 'retry', path, characterId, status: res.status, attempt: retries });
+          retryDelayMs = 500 * retries;
+          continue;
+        }
+        throw new BridgeError('failed', `ESI Bridge refused a request (HTTP ${res.status}).`);
+      }
+
       connectivity.noteResponse();
 
       // observe() may open a proactive backoff when the error-limit budget runs
@@ -215,7 +307,7 @@ async function esiGetResponse<T>(path: string, options: GetOptions): Promise<Esi
         return { data: JSON.parse(body) as T, pages };
       }
 
-      if (res.status === 401 && characterId !== undefined && !refreshed) {
+      if (res.status === 401 && characterId !== undefined && !bridge && !refreshed) {
         refreshed = true;
         recordEvent({ kind: 'auth-refresh', path, characterId });
         await refreshAccessToken(characterId);
