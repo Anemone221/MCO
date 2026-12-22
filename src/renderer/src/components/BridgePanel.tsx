@@ -16,6 +16,7 @@ import { LinkIcon } from './icons';
  */
 
 const DEFAULT_URL = 'http://localhost:8085';
+const BRIDGE_RELEASES_URL = 'https://github.com/BOS-Development/esi-bridge/releases';
 const POLL_MS = 3_000;
 const POLL_LIMIT_MS = 3 * 60_000;
 
@@ -236,9 +237,13 @@ export default function BridgePanel() {
         {overview && connectionChip(overview)}
       </h3>
       <p className="muted">
-        ESI Bridge holds your characters' EVE logins in one place for every tool you run. Characters
-        set to the bridge read ESI through it instead of their own MCO login; you approve MCO once
-        per character in the bridge's window.
+        ESI Bridge is a separate, optional app that runs alongside MCO and holds your characters'
+        EVE logins in one place, so each one signs in once instead of once per tool. Characters set
+        to the bridge read ESI through it instead of their own MCO login; you approve MCO once per
+        character in the bridge's window.{' '}
+        <a href={BRIDGE_RELEASES_URL} target="_blank" rel="noreferrer" data-testid="bridge-download">
+          Download ESI Bridge
+        </a>
       </p>
 
       <div className="settings-actions">
