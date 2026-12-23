@@ -68,6 +68,9 @@ e2e. `.github/workflows/release.yml` runs typecheck → lint → unit → packag
 workflows rather than a doc error. A tag pushed from a commit CI passed is covered; a tag
 pushed from anything else is not.
 
+**Resolved:** CI no longer runs on pushes or PRs; `release.yml` calls `ci.yml` as a gate
+before it builds, so every release runs the full suite.
+
 ### 6. `package.json` license field vs README
 
 README says "Free, open source (MIT)" and `LICENSE` is the MIT text, but `package.json`

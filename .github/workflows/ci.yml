@@ -1,9 +1,23 @@
 name: CI
 
+# CI does not run on pushes or pull requests. It runs only when a release is
+# cut (release.yml calls it as the gate in front of the build), or when started
+# by hand from the Actions tab ("Run workflow") to check a branch before tagging.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to test (defaults to the triggering ref)'
+        type: string
+        required: false
+        default: ''
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref to test (blank = the branch picked above)'
+        type: string
+        required: false
+        default: ''
 
 jobs:
   verify:
@@ -14,6 +28,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@v7
         with:
@@ -49,7 +65,7 @@ jobs:
         if: runner.os != 'Linux'
         run: npx playwright test --config tests/playwright.config.ts
 
-  # Exercises electron-builder on every push, on the two platforms that ship
+  # Exercises electron-builder on every run, on the two platforms that ship
   # builds: the NSIS installer and the DMG. Linux's AppImage is configured but
   # not published, so it stays out — packaging runs are slow.
   package:
@@ -61,6 +77,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@v7
         with:
@@ -96,10 +114,12 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      # Windows only, and not on PRs: ~250 MB per run, and the smoke test above
-      # is the signal on both platforms.
+      # Windows only, and only on a manual run: ~250 MB per run, and the smoke
+      # test above is the signal on both platforms. (When release.yml calls this
+      # workflow, github.event_name is the caller's 'push', so the check is on
+      # workflow_dispatch rather than "not a PR".)
       - name: Upload unpacked build
-        if: github.event_name == 'push' && runner.os == 'Windows'
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
           name: mco-win-unpacked

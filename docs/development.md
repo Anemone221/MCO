@@ -162,17 +162,24 @@ Node and no window appears.
 
 ## CI (`.github/workflows/ci.yml`)
 
-On push to `main` and PRs, two jobs run in parallel:
+CI does **not** run on pushes, merges or pull requests. It runs in two cases only:
+
+- as the gate inside a release: `release.yml` calls it (`workflow_call`) and builds
+  nothing until it passes;
+- by hand: Actions → CI → *Run workflow*, picking a branch (or giving a `ref`), to check
+  something before tagging it.
+
+Each run has two jobs in parallel:
 
 - **verify** — matrix over ubuntu / windows / macos:
   typecheck → lint → unit tests → database tests → build → e2e (under `xvfb-run` on
   Linux; the database tests need no display, Electron opens no window in that mode).
 - **package** — matrix over `windows-latest` / `macos-latest`: `npm run test:packaged`,
   i.e. `electron-builder --dir` plus the packaged smoke test, so a packaging-config
-  regression fails a push instead of waiting for someone to run `npm run dist` by hand.
-  Electron and electron-builder downloads are cached on `package-lock.json`. Pushes to
-  `main` also upload `release/win-unpacked` as an artifact (Windows only, 7-day retention;
-  skipped on PRs, where it'd be ~250 MB per run for no added signal).
+  regression fails the run instead of waiting for someone to run `npm run dist` by hand.
+  Electron and electron-builder downloads are cached on `package-lock.json`. Manual runs
+  also upload `release/win-unpacked` as an artifact (Windows only, 7-day retention;
+  skipped inside a release, which produces the real installer anyway).
 
 Those are the two platforms that ship builds. Linux's AppImage target is configured but
 not published, so it stays out of the packaging job — packaging runs are slow. The macOS
@@ -181,13 +188,17 @@ launch, so the smoke test would catch it.
 
 ## Releasing (`.github/workflows/release.yml`)
 
-Pushing a `v*` tag runs two stages:
+Pushing a `v*` tag runs four stages:
 
-1. **build** — `windows-latest` and `macos-latest` in parallel: typecheck → lint → unit
-   tests → `electron-builder --publish never`, then each uploads what it made (the NSIS
+1. **guard** — checks the tag equals `package.json`'s version, in seconds, before anything
+   expensive starts.
+2. **ci** — the whole of `ci.yml` above (all three OSes, database tests and e2e included,
+   plus the packaged smoke test).
+3. **build** — `windows-latest` and `macos-latest` in parallel:
+   `electron-builder --publish never`, then each uploads what it made (the NSIS
    installer, both DMGs, and the `latest*.yml` feed files) as a *workflow* artifact.
    `if-no-files-found: error`, so a leg that built nothing fails instead of passing.
-2. **publish** — one job, after both: downloads every artifact, checks the expected
+4. **publish** — one job, after both: downloads every artifact, checks the expected
    filenames are all present, and creates a single **draft** GitHub release with `gh`,
    then re-reads the release and fails if anything did not attach.
 
