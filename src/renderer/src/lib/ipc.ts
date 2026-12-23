@@ -3,6 +3,7 @@ import { cleanIpcErrorMessage } from '@shared/ipcError';
 import {
   demoAccount,
   demoAppInfo,
+  demoAttentionRow,
   demoBlueprintBoard,
   demoBridgeOverview,
   demoCharacterDetail,
@@ -11,6 +12,7 @@ import {
   demoFitAnalysis,
   demoGroup,
   demoGroupDetail,
+  demoGroupSkillComparison,
   demoLocationEntry,
   demoMercenaryBoard,
   demoMiningSummary,
@@ -18,9 +20,11 @@ import {
   demoNotification,
   demoPlanAnalysis,
   demoRosterEntry,
+  demoSkillCalendarDay,
   demoStructureResult,
   demoSyncStatus,
   demoSystemResult,
+  demoTimelineEvent,
   isDemoMode,
 } from './demo';
 
@@ -71,6 +75,8 @@ export const mco: McoApi = {
     ...real.groups,
     list: () => scrubbed(real.groups.list(), (g) => g.map(demoGroup)),
     detail: (groupId) => scrubbed(real.groups.detail(groupId), demoGroupDetail),
+    skillComparison: (groupId) =>
+      scrubbed(real.groups.skillComparison(groupId), demoGroupSkillComparison),
   },
   fits: {
     ...real.fits,
@@ -106,7 +112,12 @@ export const mco: McoApi = {
     addCorp: () => scrubbed(real.blueprints.addCorp(), demoBlueprintBoard),
   },
   dashboard: {
+    ...real.dashboard,
     summary: () => scrubbed(real.dashboard.summary(), demoDashboardSummary),
+    skillCalendarDay: (day, limit) =>
+      scrubbed(real.dashboard.skillCalendarDay(day, limit), demoSkillCalendarDay),
+    attention: () => scrubbed(real.dashboard.attention(), (r) => r.map(demoAttentionRow)),
+    timeline: () => scrubbed(real.dashboard.timeline(), (e) => e.map(demoTimelineEvent)),
   },
   mining: {
     summary: (days) => scrubbed(real.mining.summary(days), demoMiningSummary),

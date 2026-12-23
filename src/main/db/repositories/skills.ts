@@ -1,4 +1,4 @@
-import type { SkillGroupSp } from '@shared/types';
+import type { SkillCalendarEntry, SkillGroupSp } from '@shared/types';
 import { spForLevel } from '../../fits/analyze';
 import { getDb } from '../index';
 
@@ -100,6 +100,70 @@ export function getAllQueues(): Map<number, QueueRow[]> {
   return map;
 }
 
+/**
+ * A span of `finish_date` values, start inclusive and end exclusive, written the
+ * way ESI writes them (`YYYY-MM-DDTHH:MM:SSZ`) because the column is compared as
+ * text. Paused queues have no dates, so they never match.
+ */
+export interface FinishWindow {
+  from: string;
+  before: string;
+}
+
+/** When each queue entry inside the window finishes, and for whom. */
+export function listQueueFinishes(
+  window: FinishWindow,
+): Array<{ characterId: number; finishDate: string }> {
+  const rows = getDb()
+    .prepare(
+      `SELECT character_id, finish_date FROM skill_queue
+       WHERE finish_date >= ? AND finish_date < ? ORDER BY finish_date`,
+    )
+    .all(window.from, window.before) as Array<{ character_id: number; finish_date: string }>;
+  return rows.map((r) => ({ characterId: r.character_id, finishDate: r.finish_date }));
+}
+
+/** How many queue entries finish inside the window. */
+export function countQueueFinishes(window: FinishWindow): number {
+  const row = getDb()
+    .prepare('SELECT COUNT(*) AS n FROM skill_queue WHERE finish_date >= ? AND finish_date < ?')
+    .get(window.from, window.before) as { n: number };
+  return row.n;
+}
+
+/** The first `limit` queue entries inside the window, soonest first, with names. */
+export function listQueueFinishDetails(window: FinishWindow, limit: number): SkillCalendarEntry[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT q.character_id, c.name AS character_name, q.position, q.skill_type_id,
+              t.name AS skill_name, q.finish_level, q.finish_date
+       FROM skill_queue q
+       JOIN characters c ON c.id = q.character_id
+       LEFT JOIN sde_types t ON t.id = q.skill_type_id
+       WHERE q.finish_date >= ? AND q.finish_date < ?
+       ORDER BY q.finish_date, c.name, q.position
+       LIMIT ?`,
+    )
+    .all(window.from, window.before, limit) as Array<{
+    character_id: number;
+    character_name: string;
+    position: number;
+    skill_type_id: number;
+    skill_name: string | null;
+    finish_level: number;
+    finish_date: string;
+  }>;
+  return rows.map((r) => ({
+    characterId: r.character_id,
+    characterName: r.character_name,
+    position: r.position,
+    skillTypeId: r.skill_type_id,
+    skillName: r.skill_name,
+    finishLevel: r.finish_level,
+    finishDate: r.finish_date,
+  }));
+}
+
 /** SP one rank of a skill is worth when trained to level V (rank 1 = 256,000 SP). */
 const SP_PER_RANK_AT_V = spForLevel(1, 5);
 
@@ -177,6 +241,33 @@ export function getActiveSkillLevels(skillTypeId: number): Map<number, number> {
 export interface CharacterSkill {
   sp: number;
   trainedLevel: number;
+}
+
+/**
+ * Stored skills of every member of a group, keyed by character then skill type
+ * id, in one read. Members with no skills stored yet are absent.
+ */
+export function getSkillsForGroup(groupId: number): Map<number, Map<number, CharacterSkill>> {
+  const rows = getDb()
+    .prepare(
+      `SELECT cs.character_id, cs.skill_type_id, cs.sp, cs.trained_level
+       FROM character_group_members gm
+       JOIN character_skills cs ON cs.character_id = gm.character_id
+       WHERE gm.group_id = ?`,
+    )
+    .all(groupId) as Array<{
+    character_id: number;
+    skill_type_id: number;
+    sp: number;
+    trained_level: number;
+  }>;
+  const map = new Map<number, Map<number, CharacterSkill>>();
+  for (const r of rows) {
+    const skills = map.get(r.character_id) ?? new Map<number, CharacterSkill>();
+    skills.set(r.skill_type_id, { sp: r.sp, trainedLevel: r.trained_level });
+    map.set(r.character_id, skills);
+  }
+  return map;
 }
 
 /** All trained skills for a character, keyed by skill type id. */

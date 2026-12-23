@@ -5,7 +5,11 @@ import { formatIsk, formatIskShort, formatSp } from '../lib/format';
 import { useCountUp } from '../lib/useCountUp';
 import { useMcoData } from '../lib/useMcoData';
 import CharacterSpChart from '../components/charts/CharacterSpChart';
+import FleetTimeline from '../components/FleetTimeline';
+import NeedsYouCard from '../components/NeedsYouCard';
+import SkillCalendar from '../components/SkillCalendar';
 import StatTile from '../components/StatTile';
+import WalletTrendCard from '../components/WalletTrendCard';
 
 /** Tranquility's own state and MCO's standing with ESI, one line each. */
 function esiStatusHint(summary: DashboardSummary): string {
@@ -38,7 +42,7 @@ export default function Dashboard() {
 
   // Headline numbers glide between readings (hooks stay unconditional).
   const onlineCount = useCountUp(summary?.online.onlineCount ?? 0);
-  const registeredCount = useCountUp(summary?.charactersRegistered ?? 0);
+  const trainingCount = useCountUp(summary?.trainingCount ?? 0);
   const totalSp = useCountUp(summary?.totalSp ?? 0);
   const incomeTotal = useCountUp(summary?.income.totalIsk ?? 0);
 
@@ -86,8 +90,10 @@ export default function Dashboard() {
               </div>
             </StatTile>
 
-            <StatTile index={2} label="Characters registered" testId="tile-characters-registered">
-              <div className="dashboard-tile__value">{Math.round(registeredCount)}</div>
+            <StatTile index={2} label="Characters training" testId="tile-characters-training">
+              <div className="dashboard-tile__value">
+                {Math.round(trainingCount)} / {summary.characters.length}
+              </div>
             </StatTile>
 
             <StatTile index={3} label="Total SP" testId="tile-total-sp">
@@ -110,13 +116,21 @@ export default function Dashboard() {
               <p>Add characters and sync them to see them sized by skill points here.</p>
             </div>
           ) : (
-            <div className="card sp-chart-card" data-testid="sp-chart">
-              <h3>Characters by total SP</h3>
-              <CharacterSpChart
-                characters={summary.characters}
-                onSelect={(characterId) => navigate(`/character/${characterId}`)}
-              />
-            </div>
+            <>
+              <div className="dashboard-pair">
+                <NeedsYouCard />
+                <WalletTrendCard />
+              </div>
+              <FleetTimeline />
+              <SkillCalendar />
+              <div className="card sp-chart-card" data-testid="sp-chart">
+                <h3>Characters by total SP</h3>
+                <CharacterSpChart
+                  characters={summary.characters}
+                  onSelect={(characterId) => navigate(`/character/${characterId}`)}
+                />
+              </div>
+            </>
           )}
         </>
       )}

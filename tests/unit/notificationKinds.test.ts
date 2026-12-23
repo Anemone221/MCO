@@ -21,6 +21,8 @@ describe('NOTIFICATION_KINDS', () => {
     const raised = new Set<string>();
     for (const file of readdirSync(servicesDir)) {
       const source = readFileSync(join(servicesDir, file), 'utf8');
+      // Other services have kinds of their own (timeline events).
+      if (!source.includes('deliverNotifications(')) continue;
       for (const match of source.matchAll(/^\s*kind: '([a-z-]+)',$/gm)) raised.add(match[1]!);
     }
 

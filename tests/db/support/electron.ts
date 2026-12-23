@@ -1,6 +1,6 @@
 /**
  * Stand-in for the `electron` module in the database-backed suite (aliased in
- * `vitest.db.config.ts`). Only what main-process code reaches for outside a
+ * `tests/vitest.db.config.ts`). Only what main-process code reaches for outside a
  * window: the profile folder, token encryption, the browser hand-off, dialogs.
  */
 

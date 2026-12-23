@@ -3,6 +3,9 @@ import { summarizeQueue } from './groupView';
 
 export type TrainingFilter = 'all' | 'training' | 'idle';
 
+/** `unknown`: never checked, login expired, or no online scope. */
+export type OnlineFilter = 'all' | 'online' | 'offline' | 'unknown';
+
 /** 'all', 'unassigned', or a specific account id. */
 export type AccountFilter = 'all' | 'unassigned' | number;
 
@@ -10,9 +13,15 @@ export interface RosterFilters {
   search: string;
   account: AccountFilter;
   training: TrainingFilter;
+  online: OnlineFilter;
 }
 
-export const NO_ROSTER_FILTERS: RosterFilters = { search: '', account: 'all', training: 'all' };
+export const NO_ROSTER_FILTERS: RosterFilters = {
+  search: '',
+  account: 'all',
+  training: 'all',
+  online: 'all',
+};
 
 export type RosterSortKey =
   | 'name'
@@ -138,6 +147,10 @@ export function filterRoster(
   return entries.filter((entry) => {
     if (filters.training === 'training' && !entry.training.isTraining) return false;
     if (filters.training === 'idle' && entry.training.isTraining) return false;
+
+    if (filters.online === 'online' && entry.online !== true) return false;
+    if (filters.online === 'offline' && entry.online !== false) return false;
+    if (filters.online === 'unknown' && entry.online !== null) return false;
 
     if (filters.account === 'unassigned' && entry.character.accountId !== null) return false;
     if (typeof filters.account === 'number' && entry.character.accountId !== filters.account) {
@@ -349,6 +362,8 @@ export interface RosterSummary {
   training: number;
   /** Characters with no active training — burning no SP. */
   idle: number;
+  /** Characters known to be logged in right now. */
+  online: number;
   totalSp: number;
   /** Combined ISK across characters that have synced a wallet balance. */
   totalWallet: number;
@@ -356,13 +371,22 @@ export interface RosterSummary {
 
 export function summarizeRoster(entries: RosterEntry[]): RosterSummary {
   let training = 0;
+  let online = 0;
   let totalSp = 0;
   let totalWallet = 0;
   for (const entry of entries) {
     if (entry.training.isTraining) training += 1;
+    if (entry.online === true) online += 1;
     totalSp += entry.totalSp;
     // Skip never-synced wallets so the total reflects only known balances.
     if (entry.walletBalance !== null) totalWallet += entry.walletBalance;
   }
-  return { total: entries.length, training, idle: entries.length - training, totalSp, totalWallet };
+  return {
+    total: entries.length,
+    training,
+    idle: entries.length - training,
+    online,
+    totalSp,
+    totalWallet,
+  };
 }

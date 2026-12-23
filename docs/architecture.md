@@ -352,6 +352,9 @@ but pointless.
   scopes, names) **once**, before fanning out over the online characters — this loop
   multiplies roster size by the highest event rate in the app, so its per-tick query
   count is fixed rather than per character.
+- **On demand:** `checkOnlineNow(ids)` (the group page's "Check online") runs the presence
+  poll for chosen characters. It waits for a background poll already in flight, works with
+  live tracking off, and ignores the connectivity gate like any user-clicked sync.
 - Both loops have their own timers, independent of the hourly sweep — a login is
   noticed within one presence interval, not at the next sweep.
 - **Off switch:** Settings → Background sync → "Live-track online characters"
@@ -367,7 +370,7 @@ but pointless.
 | --- | --- | --- |
 | Public info, skills, skill queue | every sync (required) | DB |
 | Location + current ship | every sync (best-effort); every ~20 s while online (live tracker) | DB (Roster/Location); live ESI on CharacterDetail |
-| Online status | every sync; every 2 min (live tracker), if scope granted | DB (Dashboard/Location) |
+| Online status | every sync; every 2 min (live tracker) or on "Check online", if scope granted | DB (Dashboard/Roster/Groups/Location) |
 | Active implants | sync, if scope granted; every ~20 s while online (live tracker) | DB |
 | Jump clones | sync, only if scope granted (best-effort) | DB |
 | Jump fatigue | sync, only if scope granted (best-effort) | DB |

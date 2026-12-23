@@ -3,6 +3,7 @@ import type {
   AccountBucket,
   AppInfo,
   AppNotification,
+  AttentionRow,
   BlueprintBoard,
   BlueprintHolder,
   CharacterDetail,
@@ -13,6 +14,7 @@ import type {
   DashboardSummary,
   FitAnalysis,
   GroupDetail,
+  GroupSkillComparison,
   JumpCloneEntry,
   LocationEntry,
   MercenaryBoard,
@@ -20,9 +22,11 @@ import type {
   NearestBoard,
   PlanAnalysis,
   RosterEntry,
+  SkillCalendarDayDetail,
   StructureSearchResult,
   SyncStatusReport,
   SystemSearchResult,
+  TimelineEvent,
 } from '@shared/types';
 
 /**
@@ -310,6 +314,16 @@ export function demoGroup(group: CharacterGroup): CharacterGroup {
   };
 }
 
+export function demoGroupSkillComparison(comparison: GroupSkillComparison): GroupSkillComparison {
+  return {
+    ...comparison,
+    members: comparison.members.map((m) => ({
+      ...m,
+      characterName: demoCharacterName(m.characterId, m.characterName),
+    })),
+  };
+}
+
 export function demoGroupDetail(detail: GroupDetail): GroupDetail {
   return {
     ...detail,
@@ -421,6 +435,39 @@ export function demoDashboardSummary(summary: DashboardSummary): DashboardSummar
   return {
     ...summary,
     characters: summary.characters.map((entry) => ({
+      ...entry,
+      characterName: demoCharacterName(entry.characterId, entry.characterName),
+    })),
+  };
+}
+
+/** Den planets go through the location pool: a planet's name carries its system's. */
+export function demoAttentionRow(row: AttentionRow): AttentionRow {
+  return {
+    ...row,
+    subjects: row.subjects.map((s) => ({
+      ...s,
+      name:
+        s.characterId === null
+          ? (demoAccountLabel(s.name) ?? s.name)
+          : demoCharacterName(s.characterId, s.name),
+      place: demoLocationName(s.place),
+    })),
+  };
+}
+
+export function demoTimelineEvent(event: TimelineEvent): TimelineEvent {
+  return {
+    ...event,
+    characterName: demoCharacterName(event.characterId, event.characterName),
+    place: demoLocationName(event.place),
+  };
+}
+
+export function demoSkillCalendarDay(detail: SkillCalendarDayDetail): SkillCalendarDayDetail {
+  return {
+    ...detail,
+    entries: detail.entries.map((entry) => ({
       ...entry,
       characterName: demoCharacterName(entry.characterId, entry.characterName),
     })),

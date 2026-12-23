@@ -64,6 +64,7 @@ const api: McoApi = {
     sync: call(IpcChannel.charactersSync),
     syncAll: call(IpcChannel.charactersSyncAll),
     syncMany: call(IpcChannel.charactersSyncMany),
+    checkOnline: call(IpcChannel.charactersCheckOnline),
     assignAccount: call(IpcChannel.charactersAssignAccount),
     assignAccounts: call(IpcChannel.charactersAssignAccounts),
     detail: call(IpcChannel.charactersDetail),
@@ -80,6 +81,7 @@ const api: McoApi = {
   groups: {
     list: call(IpcChannel.groupsList),
     detail: call(IpcChannel.groupsDetail),
+    skillComparison: call(IpcChannel.groupsSkillComparison),
     create: call(IpcChannel.groupsCreate),
     rename: call(IpcChannel.groupsRename),
     setPriorityFit: call(IpcChannel.groupsSetPriorityFit),
@@ -106,6 +108,7 @@ const api: McoApi = {
     removeMember: call(IpcChannel.tagsRemoveMember),
     removeMembers: call(IpcChannel.tagsRemoveMembers),
     setSkillRules: call(IpcChannel.tagsSetSkillRules),
+    reorder: call(IpcChannel.tagsReorder),
   },
   sde: {
     status: call(IpcChannel.sdeStatus),
@@ -159,6 +162,11 @@ const api: McoApi = {
   },
   dashboard: {
     summary: call(IpcChannel.dashboardSummary),
+    skillCalendar: call(IpcChannel.dashboardSkillCalendar),
+    skillCalendarDay: call(IpcChannel.dashboardSkillCalendarDay),
+    attention: call(IpcChannel.dashboardAttention),
+    timeline: call(IpcChannel.dashboardTimeline),
+    walletTrend: call(IpcChannel.dashboardWalletTrend),
   },
   wallet: {
     summary: call(IpcChannel.walletSummary),

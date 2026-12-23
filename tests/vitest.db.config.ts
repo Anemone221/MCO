@@ -1,13 +1,14 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const root = import.meta.dirname;
+// This config lives in tests/; every path below is from the repo root.
+const root = resolve(import.meta.dirname, '..');
 
 /**
  * The database-backed suite: real SQLite, real migrations, real repositories
  * and services, with only Electron and the network stubbed.
  *
- * Separate from `vitest.config.ts` because it cannot run under plain Node —
+ * Separate from `tests/vitest.config.ts` because it cannot run under plain Node —
  * better-sqlite3 is built for Electron — so `npm run test:db` starts it inside
  * Electron's Node instead (see `scripts/test-db.mjs`).
  */
@@ -22,6 +23,7 @@ export default defineConfig({
       electron: resolve(root, 'tests/db/support/electron.ts'),
     },
   },
+  root,
   test: {
     include: ['tests/db/**/*.test.ts'],
     environment: 'node',

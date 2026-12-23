@@ -58,17 +58,26 @@ export interface Tag {
   /** Character ids that have this capability. */
   characterIds: number[];
   /**
-   * Skills that hand this tag out automatically: a character with every one at
-   * (at least) its level is tagged after each sync. Empty for a hand-assigned tag.
+   * Skills that hand this tag out automatically, after each sync. Rules are
+   * grouped into requirements: a character must meet *every* group, and meets a
+   * group by holding *any one* of its skills at (at least) its level — so
+   * "Titan V, any race" is one group of the four racial Titan skills. Empty for
+   * a hand-assigned tag.
    */
   skillRules: TagSkillRule[];
 }
 
-/** One skill requirement of a tag's auto-assign rule set. */
+/** One skill of a tag's auto-assign rule set. */
 export interface TagSkillRule {
   skillTypeId: number;
   /** 1..5, checked against the trained level (as fit analysis does). */
   minLevel: number;
+  /**
+   * Requirement this skill belongs to: rules sharing a group are alternatives
+   * (OR), distinct groups are all required (AND). Omitted when saving means
+   * "its own requirement"; `listTags` always fills it in.
+   */
+  group?: number;
 }
 
 export interface SkillQueueEntry {
@@ -114,6 +123,11 @@ export interface RosterEntry {
   cloneJump: { nextJumpAt: string | null } | null;
   /** Wallet balance in ISK; null until synced (the wallet scope postdates early tokens). */
   walletBalance: number | null;
+  /**
+   * Logged into Tranquility; null when unknown — never checked, login expired,
+   * or the token lacks the online scope.
+   */
+  online: boolean | null;
 }
 
 /**
@@ -673,6 +687,8 @@ export interface GroupMemberStatus {
   queueEndDate: string | null;
   systemName: string | null;
   shipTypeName: string | null;
+  /** As {@link RosterEntry.online}: null is unknown, not offline. */
+  online: boolean | null;
   tags: OrgRef[];
   /** Medical (home) clone location; null until clone data has synced. */
   medicalClone: CloneLocation | null;
@@ -680,6 +696,14 @@ export interface GroupMemberStatus {
   fitStatus: GroupObjectiveStatus | null;
   /** Null when the group has no priority plan or skill data isn't imported. */
   planStatus: GroupObjectiveStatus | null;
+}
+
+/** Outcome of an on-demand online check (`characters.checkOnline`). */
+export interface OnlineCheckResult {
+  /** Characters asked about; those without a usable login or the scope are left out. */
+  checked: number;
+  /** Of those, how many ESI gave no answer for. Their stored status is unchanged. */
+  failed: number;
 }
 
 export interface GroupDetail {
@@ -699,6 +723,31 @@ export interface GroupDetail {
   podViolations: PodViolation[];
   /** Pods exempted from the whitelist check, managed on the Ignored tab. */
   podIgnored: PodIgnoredEntry[];
+}
+
+/** One member's training in one skill, for the group skill comparison. */
+export interface GroupSkillLevel {
+  /** Trained (not active) level, so an Alpha clone's cap doesn't hide training. */
+  level: number;
+  sp: number;
+  /** Whole percent (0-99) of the way to the next level; 0 at V or when the rank is unknown. */
+  percent: number;
+  /** SP still missing to the next level; null at V or when the rank is unknown. */
+  spToNext: number | null;
+}
+
+/** Every skill any member of a group has, with each member's level in it. */
+export interface GroupSkillComparison {
+  groupId: number;
+  groupName: string;
+  /** Sorted by character name. */
+  members: Array<{
+    characterId: number;
+    characterName: string;
+    /** By skill type id; a skill not injected is absent. Null until skills have synced. */
+    skills: Record<number, GroupSkillLevel> | null;
+  }>;
+  skills: Array<{ skillTypeId: number; name: string; groupName: string | null }>;
 }
 
 /** A member's pod (a clone carrying implants) outside the whitelisted systems. */
@@ -1231,11 +1280,120 @@ export interface DashboardSummary {
   serverStatus: ServerStatus;
   esiHealth: EsiHealth;
   online: OnlineCharacterSummary;
-  charactersRegistered: number;
+  /** Characters with a skill training right now (a paused queue doesn't count). */
+  trainingCount: number;
   totalSp: number;
   income: IncomeSummary;
   /** Every character with total SP, for the packed-circles chart (unordered). */
   characters: DashboardCharacterEntry[];
+}
+
+/** A kind of problem the Dashboard's "Needs you" card lists, one row each. */
+export type AttentionKind =
+  | 'den-reinforced'
+  | 'den-disabled'
+  | 'login-expired'
+  | 'queue-drain'
+  | 'omega-idle'
+  | 'den-anarchy'
+  | 'scope-missing'
+  | 'den-operation'
+  | 'unread-mail';
+
+/** One character, den or account behind an attention row. */
+export interface AttentionSubject {
+  /** Unique within its row: a character can have several dens. */
+  key: string;
+  /** Null for an account, which is no one character's fault. */
+  characterId: number | null;
+  /** Character name, or the account's label when `characterId` is null. */
+  name: string;
+  /** The den's planet; null for everything that isn't a den. */
+  place: string | null;
+  /** When it happens or runs out, if it is a timer. */
+  deadline: string | null;
+  /** How many unread mails; null for everything that isn't mail. */
+  unread: number | null;
+}
+
+/** Everything wrong in one way right now. A kind with no subjects has no row. */
+export interface AttentionRow {
+  kind: AttentionKind;
+  subjects: AttentionSubject[];
+}
+
+export type TimelineEventKind =
+  | 'queue'
+  | 'fatigue'
+  | 'clone-jump'
+  | 'den-reinforced'
+  | 'den-operation';
+
+/** Something running now that ends at a known moment, for the Dashboard timeline. */
+export interface TimelineEvent {
+  key: string;
+  kind: TimelineEventKind;
+  characterId: number;
+  characterName: string;
+  /** The den's planet; null for everything that isn't a den. */
+  place: string | null;
+  /** Null when ESI doesn't say when it began. */
+  start: string | null;
+  end: string;
+}
+
+/** The fleet's summed wallet balance at the end of one UTC day. */
+export interface WalletTrendDay {
+  day: string;
+  totalIsk: number;
+}
+
+/**
+ * ISK gained or lost since the end of `sinceDay`, over the characters that had
+ * a balance then — adding a character is not income.
+ */
+export interface WalletTrendChange {
+  sinceDay: string;
+  isk: number;
+}
+
+export interface WalletTrend {
+  /** Continuous, oldest first, ending today. Empty until a wallet has synced. */
+  days: WalletTrendDay[];
+  /** Against yesterday; null on the first day. */
+  today: WalletTrendChange | null;
+  /** Against 30 days ago, or the first day there is when that is later. */
+  month: WalletTrendChange | null;
+}
+
+/** One day cell of the Dashboard's skill calendar; days with no skills are omitted. */
+export interface SkillCalendarDay {
+  /** Local day, `YYYY-MM-DD`. */
+  day: string;
+  skillCount: number;
+  /** Distinct characters behind those skills. */
+  characterCount: number;
+}
+
+/** One queued skill in the list under the Dashboard's skill calendar. */
+export interface SkillCalendarEntry {
+  characterId: number;
+  characterName: string;
+  /** Queue position; with `characterId` it identifies the entry. */
+  position: number;
+  skillTypeId: number;
+  /** Null until the SDE is imported. */
+  skillName: string | null;
+  finishLevel: number;
+  finishDate: string;
+}
+
+/** The opened day of the Dashboard's skill calendar. */
+export interface SkillCalendarDayDetail {
+  day: string;
+  /** Every skill finishing that day; `entries` holds only as many as were asked for. */
+  total: number;
+  entries: SkillCalendarEntry[];
 }
 
 /**

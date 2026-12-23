@@ -7,6 +7,7 @@ import CharacterDetail from './pages/CharacterDetail';
 import Accounts from './pages/Accounts';
 import Groups from './pages/Groups';
 import GroupDetail from './pages/GroupDetail';
+import GroupSkills from './pages/GroupSkills';
 import Tags from './pages/Tags';
 import Location from './pages/Location';
 import Fits from './pages/Fits';
@@ -180,6 +181,7 @@ export default function App() {
             <Route path="/accounts" element={<Accounts />} />
             <Route path="/groups" element={<Groups />} />
             <Route path="/groups/:id" element={<GroupDetail />} />
+            <Route path="/groups/:id/skills" element={<GroupSkills />} />
             <Route path="/tags" element={<Tags />} />
             <Route path="/location" element={<Location />} />
             <Route path="/fits" element={<Fits />} />

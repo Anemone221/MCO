@@ -64,3 +64,21 @@ export function summarizeQueue(
   if (Number.isNaN(end) || end <= now) return { state: 'finished', queued: queueLength };
   return { state: 'active', queued: queueLength, endDate: queueEndDate };
 }
+
+export interface OnlineSummary {
+  online: number;
+  offline: number;
+  /** Status not known (see `RosterEntry.online`) — never counted as offline. */
+  unknown: number;
+}
+
+/** How many of a group's members are logged in, for the group page's chip. */
+export function summarizeOnline(members: ReadonlyArray<{ online: boolean | null }>): OnlineSummary {
+  const summary: OnlineSummary = { online: 0, offline: 0, unknown: 0 };
+  for (const { online } of members) {
+    if (online === null) summary.unknown += 1;
+    else if (online) summary.online += 1;
+    else summary.offline += 1;
+  }
+  return summary;
+}

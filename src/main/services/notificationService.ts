@@ -1,14 +1,10 @@
-import { listAccounts } from '../db/repositories/accounts';
 import { listCharacters } from '../db/repositories/characters';
 import { listCharacterFatigue } from '../db/repositories/characterFatigue';
-import { getAllCloneMeta, getAllJumpClones } from '../db/repositories/clones';
-import { getActiveSkillLevels, getAllQueues } from '../db/repositories/skills';
 import { getTypeNames } from '../db/repositories/sde';
-import { INFOMORPH_SYNCHRONIZING_TYPE_ID, nextCloneJumpDate } from '../clones/jumpCooldown';
 import { findIdleOmegaAccounts } from '../notifications/idleOmega';
-import { findQueueDrainWarnings, type QueueDrainCandidate } from '../notifications/queueDrain';
+import { findQueueDrainWarnings } from '../notifications/queueDrain';
 import { findElapsedTimers, type TimerCandidate } from '../notifications/timerElapsed';
-import { pendingQueue } from '../skills/queue';
+import { cloneJumpCooldowns, omegaAccountCandidates, queueDrainCandidates } from './fleetCandidates';
 import { deliverNotifications, type GetWindow } from './notificationDelivery';
 
 function formatRemaining(ms: number): string {
@@ -48,22 +44,7 @@ function characterNames(): Map<number, string> {
  * {@link deliverNotifications} and is not this function's business.
  */
 export function checkQueueDrainWarnings(getWindow: GetWindow, now = Date.now()): void {
-  const queues = getAllQueues();
-  const candidates: QueueDrainCandidate[] = listCharacters().map((c) => {
-    // Finished entries linger in ESI's queue; only what is left to train counts
-    // towards "nothing queued behind this skill".
-    const queue = pendingQueue(queues.get(c.id) ?? [], now);
-    const head = queue[0] ?? null;
-    return {
-      characterId: c.id,
-      characterName: c.name,
-      finishDate: head?.finishDate ?? null,
-      queueLength: queue.length,
-      skillTypeId: head?.skillTypeId ?? null,
-    };
-  });
-
-  const warnings = findQueueDrainWarnings(candidates, now);
+  const warnings = findQueueDrainWarnings(queueDrainCandidates(now), now);
   if (warnings.length === 0) return;
 
   const names = getTypeNames(
@@ -81,6 +62,8 @@ export function checkQueueDrainWarnings(getWindow: GetWindow, now = Date.now()):
         // repeated sweep over the same queue does not.
         dedupeKey: `queue-drain:${warning.characterId}:${warning.finishDate}`,
         characterId: warning.characterId,
+        subject: warning.characterName,
+        bundleTitle: (n) => `${n} skill queues about to run dry`,
         title: `${warning.characterName}: queue about to run dry`,
         body: skillName
           ? `"${skillName}" finishes ${remaining} — nothing queued after it. Training will stop until you add more.`
@@ -99,31 +82,7 @@ export function checkQueueDrainWarnings(getWindow: GetWindow, now = Date.now()):
  * to the pure rule, turn what comes back into sentences.
  */
 export function checkIdleOmegaAccounts(getWindow: GetWindow, now = Date.now()): void {
-  const accounts = listAccounts();
-  if (accounts.length === 0) return;
-
-  const characterCounts = new Map<number, number>();
-  const trainingCounts = new Map<number, number>();
-  const queues = getAllQueues();
-  for (const character of listCharacters()) {
-    const accountId = character.accountId;
-    if (accountId === null) continue;
-    characterCounts.set(accountId, (characterCounts.get(accountId) ?? 0) + 1);
-    // Finished entries linger in ESI's queue and a paused queue's head carries
-    // no finish date; neither is a character that is training.
-    const head = pendingQueue(queues.get(character.id) ?? [], now)[0] ?? null;
-    if (head?.finishDate) trainingCounts.set(accountId, (trainingCounts.get(accountId) ?? 0) + 1);
-  }
-
-  const warnings = findIdleOmegaAccounts(
-    accounts.map((account) => ({
-      accountId: account.id,
-      accountLabel: account.label,
-      isOmega: account.isOmega,
-      characterCount: characterCounts.get(account.id) ?? 0,
-      trainingCount: trainingCounts.get(account.id) ?? 0,
-    })),
-  );
+  const warnings = findIdleOmegaAccounts(omegaAccountCandidates(now));
   if (warnings.length === 0) return;
 
   // Idleness has no end date to key on the way a queue's finishDate does, so
@@ -140,6 +99,8 @@ export function checkIdleOmegaAccounts(getWindow: GetWindow, now = Date.now()): 
         // Account-level: no one character is at fault, so the bell row does not
         // belong to any of them.
         characterId: null,
+        subject: warning.accountLabel,
+        bundleTitle: (n) => `${n} Omega accounts training nobody`,
         title: `${warning.accountLabel}: Omega account training nobody`,
         body: `None of the ${count} character${count === 1 ? '' : 's'} on "${warning.accountLabel}" is training a skill. Omega training time is going to waste.`,
       };
@@ -176,6 +137,8 @@ export function checkFatigueCleared(getWindow: GetWindow, now = Date.now()): voi
       // jumps again — i.e. it names the fatigue episode that just ended.
       dedupeKey: `fatigue-clear:${timer.characterId}:${timer.deadline}`,
       characterId: timer.characterId,
+      subject: timer.characterName,
+      bundleTitle: (n) => `${n} characters cleared jump fatigue`,
       title: `${timer.characterName}: jump fatigue cleared`,
       // The name leads the body as well as the title: a toast body, or a row in
       // the OS notification centre, is read on its own, and "fatigue cleared"
@@ -193,44 +156,21 @@ export function checkFatigueCleared(getWindow: GetWindow, now = Date.now()): voi
 /**
  * Check every character whose clone-jump cooldown has run out, notifying (OS
  * toast + in-app) once per cooldown.
- *
- * Characters with no jump clones are skipped: the cooldown is real but there is
- * nowhere to jump, so "ready" would be noise on every alt that has none — the
- * same reasoning that keeps {@link checkIdleOmegaAccounts} off empty account
- * buckets.
+ * Who has a cooldown worth announcing is {@link cloneJumpCooldowns}'s call.
  */
 export function checkCloneJumpReady(getWindow: GetWindow, now = Date.now()): void {
-  const names = characterNames();
-  const meta = getAllCloneMeta();
-  const jumpClones = getAllJumpClones();
-  const infomorphLevels = getActiveSkillLevels(INFOMORPH_SYNCHRONIZING_TYPE_ID);
-
+  const cooldowns = cloneJumpCooldowns();
   // The jump each cooldown belongs to, kept for the dedupe key below.
-  const lastJumps = new Map<number, string>();
+  const lastJumps = new Map(cooldowns.map((c) => [c.characterId, c.lastJump]));
 
-  const candidates: TimerCandidate[] = [...meta].flatMap(([characterId, cloneMeta]) => {
-    const characterName = names.get(characterId);
-    if (characterName === undefined) return [];
-    if ((jumpClones.get(characterId)?.length ?? 0) === 0) return [];
-    // Never clone-jumped: no cooldown was ever started, so there is no "ready
-    // again" moment to announce — the jump has been available all along.
-    if (cloneMeta.lastCloneJumpDate === null) return [];
-    lastJumps.set(characterId, cloneMeta.lastCloneJumpDate);
-    return [
-      {
-        characterId,
-        characterName,
-        // Same math as the Roster and Clones pages, so the notification agrees
-        // with the "JC ready" the user reads there.
-        deadline: nextCloneJumpDate(
-          cloneMeta.lastCloneJumpDate,
-          infomorphLevels.get(characterId) ?? 0,
-        ),
-      },
-    ];
-  });
-
-  const ready = findElapsedTimers(candidates, now);
+  const ready = findElapsedTimers(
+    cooldowns.map((c) => ({
+      characterId: c.characterId,
+      characterName: c.characterName,
+      deadline: c.readyAt,
+    })),
+    now,
+  );
   if (ready.length === 0) return;
 
   deliverNotifications(
@@ -241,6 +181,8 @@ export function checkCloneJumpReady(getWindow: GetWindow, now = Date.now()): voi
       // earlier and would earn a second notification for the same cooldown.
       dedupeKey: `clone-jump-ready:${timer.characterId}:${lastJumps.get(timer.characterId)!}`,
       characterId: timer.characterId,
+      subject: timer.characterName,
+      bundleTitle: (n) => `${n} characters can clone-jump again`,
       title: `${timer.characterName}: clone jump ready`,
       // Named in the body too, and no longer than it has to be — see
       // checkFatigueCleared above. How many clones the character has is on the

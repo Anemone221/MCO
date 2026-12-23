@@ -9,6 +9,7 @@ import {
   removeTagFromCharacter,
   removeTagFromCharacters,
   renameTag,
+  reorderTags,
   setTagColor,
   setTagSkillRules,
 } from '../../db/repositories/tags';
@@ -39,4 +40,5 @@ export function registerTagChannels(): void {
   handle(IpcChannel.tagsSetSkillRules, (_event, tagId: number, rules: TagSkillRule[]) =>
     setTagSkillRules(tagId, rules),
   );
+  handle(IpcChannel.tagsReorder, (_event, tagIds: number[]) => reorderTags(tagIds));
 }

@@ -3,10 +3,19 @@ import {
   loadPodSectionCollapsed,
   medicalCloneMismatch,
   savePodSectionCollapsed,
+  summarizeOnline,
   summarizeQueue,
 } from '@renderer/lib/groupView';
 
 const NOW = Date.parse('2026-07-15T12:00:00Z');
+
+describe('summarizeOnline', () => {
+  it('counts unknown members apart from offline ones', () => {
+    const members = [true, true, false, null].map((online) => ({ online }));
+    expect(summarizeOnline(members)).toEqual({ online: 2, offline: 1, unknown: 1 });
+    expect(summarizeOnline([])).toEqual({ online: 0, offline: 0, unknown: 0 });
+  });
+});
 
 describe('summarizeQueue', () => {
   it('reports an empty queue', () => {

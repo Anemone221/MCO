@@ -28,7 +28,10 @@ function fakePreload(): McoApi {
   return {
     characters: { detail: record('characters.detail', { skills: [], plans: [] }) },
     accounts: {},
-    groups: { detail: record('groups.detail', { members: [], objectives: [] }) },
+    groups: {
+      detail: record('groups.detail', { members: [], objectives: [] }),
+      skillComparison: record('groups.skillComparison', { members: [], skills: [] }),
+    },
     tags: {},
     sde: {},
     fits: { analyze: record('fits.analyze', { characters: [] }) },
@@ -38,7 +41,9 @@ function fakePreload(): McoApi {
     systems: { search: record('systems.search', []) },
     clones: {},
     blueprints: {},
-    dashboard: {},
+    dashboard: {
+      skillCalendarDay: record('dashboard.skillCalendarDay', { entries: [] }),
+    },
     wallet: {},
     mining: { summary: record('mining.summary', { byCharacter: [], bySystem: [], coverage: [] }) },
     notifications: {},
@@ -93,20 +98,24 @@ describe('the demo-mode wrapper', () => {
 
     await mco.characters.detail(90000001);
     await mco.groups.detail(7);
+    await mco.groups.skillComparison(8);
     await mco.fits.analyze(11);
     await mco.plans.analyze(12);
     await mco.structures.search('keepstar');
     await mco.systems.search('Amamake');
     await mco.mining.summary(30);
+    await mco.dashboard.skillCalendarDay('2026-12-15', 100);
 
     expect(calls).toEqual([
       { path: 'characters.detail', args: [90000001] },
       { path: 'groups.detail', args: [7] },
+      { path: 'groups.skillComparison', args: [8] },
       { path: 'fits.analyze', args: [11] },
       { path: 'plans.analyze', args: [12] },
       { path: 'structures.search', args: ['keepstar'] },
       { path: 'systems.search', args: ['Amamake'] },
       { path: 'mining.summary', args: [30] },
+      { path: 'dashboard.skillCalendarDay', args: ['2026-12-15', 100] },
     ]);
   });
 });

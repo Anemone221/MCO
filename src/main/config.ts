@@ -119,6 +119,13 @@ export const SCOPE_READ_CHARACTER_STRUCTURES = 'esi-structures.read_character.v1
 export const SCOPE_READ_ACTIVITIES = 'esi-activities.read_character.v1';
 
 /**
+ * EVE mail. ESI has no narrower scope than "read mail", but MCO only asks for
+ * the label list, which carries the unread count: no subject, sender or body
+ * is ever requested.
+ */
+export const SCOPE_READ_MAIL = 'esi-mail.read_mail.v1';
+
+/**
  * Blueprints an **alt corp** holds — a corporation wholly controlled by one
  * player, used as a shared hangar. Deliberately NOT in `ESI_SCOPES`: it is the
  * only corporation scope MCO asks for, ESI grants it only to a character with
@@ -143,6 +150,7 @@ export const ESI_SCOPES = [
   SCOPE_READ_MINING,
   SCOPE_READ_CHARACTER_STRUCTURES,
   SCOPE_READ_ACTIVITIES,
+  SCOPE_READ_MAIL,
 ] as const;
 
 /**

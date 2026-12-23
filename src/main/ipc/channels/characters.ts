@@ -14,6 +14,7 @@ import {
   syncCharacters,
 } from '../../services/characterSync';
 import { buildCharacterDetail } from '../../services/characterDetail';
+import { checkOnlineNow } from '../../services/liveTracking';
 import { addCharacter, reauthorizeCharacter } from '../../services/loginService';
 import { initCharacterChanges, notifyCharactersChanged } from '../../services/characterChanges';
 import { handle } from '../handle';
@@ -51,6 +52,7 @@ export function registerCharacterChannels(getWindow: () => BrowserWindow | null)
     assignAccount(id, accountId),
   );
   handle(IpcChannel.charactersSyncMany, (_event, ids: number[]) => syncCharacters(ids));
+  handle(IpcChannel.charactersCheckOnline, (_event, ids: number[]) => checkOnlineNow(ids));
   handle(
     IpcChannel.charactersAssignAccounts,
     (_event, ids: number[], accountId: number | null) => assignAccountToCharacters(ids, accountId),

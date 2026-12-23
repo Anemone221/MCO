@@ -12,6 +12,7 @@ import {
   SCOPE_READ_CHARACTER_STRUCTURES,
   SCOPE_READ_CLONES,
   SCOPE_READ_FATIGUE,
+  SCOPE_READ_MAIL,
   SCOPE_READ_IMPLANTS,
   SCOPE_READ_MINING,
   SCOPE_READ_ONLINE,
@@ -19,6 +20,7 @@ import {
 } from '../config';
 import { grantedScopes } from '../auth/token-store';
 import { connectivity } from '../esi/connectivity';
+import { onlineByCharacter } from './onlineStatus';
 import { recordEvent } from '../esi/esiLog';
 import {
   skillsCacheUrl,
@@ -27,6 +29,7 @@ import {
   getCharacterFatigue,
   getCharacterImplants,
   getCharacterLocation,
+  getCharacterMailLabels,
   getCharacterOnline,
   getCharacterPublic,
   getCharacterShip,
@@ -59,6 +62,7 @@ import {
 } from '../db/repositories/characterFatigue';
 import { upsertCharacterAttributes } from '../db/repositories/characterAttributes';
 import { listCharacterWallets, upsertCharacterWallet } from '../db/repositories/characterWallet';
+import { upsertUnreadMail } from '../db/repositories/characterMail';
 import { upsertCharacterOnline } from '../db/repositories/characterOnline';
 import { isTrackedRefType, upsertJournalEntries } from '../db/repositories/characterWalletJournal';
 import { upsertMiningEntries } from '../db/repositories/characterMining';
@@ -254,6 +258,14 @@ const SYNC_TASKS: SyncTask[] = [
     name: 'Wallet journal',
     scope: SCOPE_READ_WALLET,
     run: ({ characterId }) => syncWalletJournal(characterId),
+  },
+  {
+    name: 'Mail',
+    scope: SCOPE_READ_MAIL,
+    async run({ characterId }) {
+      const labels = await getCharacterMailLabels(characterId);
+      upsertUnreadMail(characterId, labels.total_unread_count ?? 0);
+    },
   },
   {
     name: 'Mining ledger',
@@ -623,6 +635,7 @@ export function buildRoster(): RosterEntry[] {
   const locations = new Map(listCharacterLocations().map((l) => [l.characterId, l]));
   const fatigue = new Map(listCharacterFatigue().map((f) => [f.characterId, f]));
   const wallets = new Map(listCharacterWallets().map((w) => [w.characterId, w.balance]));
+  const online = onlineByCharacter();
   const cloneMeta = getAllCloneMeta();
   const totalSp = getTotalSpByCharacter();
   const infomorphLevels = getActiveSkillLevels(INFOMORPH_SYNCHRONIZING_TYPE_ID);
@@ -667,6 +680,7 @@ export function buildRoster(): RosterEntry[] {
           }
         : null,
       walletBalance: wallets.get(character.id) ?? null,
+      online: online.get(character.id) ?? null,
     };
   });
 }

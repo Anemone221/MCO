@@ -17,11 +17,15 @@ import {
   setGroupPriorityPlan,
 } from '../../db/repositories/groups';
 import { buildGroupDetail } from '../../services/groupService';
+import { buildGroupSkillComparison } from '../../services/groupSkillService';
 import { handle } from '../handle';
 
 export function registerGroupChannels(): void {
   handle(IpcChannel.groupsList, () => listGroups());
   handle(IpcChannel.groupsDetail, (_event, id: number) => buildGroupDetail(id));
+  handle(IpcChannel.groupsSkillComparison, (_event, id: number) =>
+    buildGroupSkillComparison(id),
+  );
   handle(IpcChannel.groupsCreate, (_event, name: string, color: string | null) =>
     createGroup(name, color),
   );

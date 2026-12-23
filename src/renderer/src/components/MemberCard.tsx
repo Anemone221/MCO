@@ -10,6 +10,7 @@ import { medicalCloneMismatch, summarizeQueue } from '../lib/groupView';
 import { formatCost, loadCostView, type CostSystem } from '../lib/costView';
 import { useNow } from '../lib/useNow';
 import CharacterAvatar from './CharacterAvatar';
+import OnlineDot from './OnlineDot';
 
 function QueueLine({ member }: { member: GroupMemberStatus }) {
   const queue = summarizeQueue(member.queueLength, member.queueEndDate, useNow());
@@ -108,7 +109,10 @@ export default function MemberCard({
       <div className="member-card__header">
         <CharacterAvatar characterId={character.id} size={96} />
         <div className="member-card__title">
-          <Link to={`/character/${character.id}`}>{character.name}</Link>
+          <span className="member-card__name">
+            <OnlineDot online={member.online} />
+            <Link to={`/character/${character.id}`}>{character.name}</Link>
+          </span>
           <span className="muted">{member.accountLabel ?? 'Unassigned'}</span>
           <span className="member-card__sp">{formatSp(member.totalSp)}</span>
         </div>
