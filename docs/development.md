@@ -166,7 +166,7 @@ CI does **not** run on pushes, merges or pull requests. It runs in two cases onl
 
 - as the gate inside a release: `release.yml` calls it (`workflow_call`) and builds
   nothing until it passes;
-- by hand: Actions → CI → *Run workflow*, picking a branch (or giving a `ref`), to check
+- by hand: Actions → CI → *Run workflow*, picking a branch, to check
   something before tagging it.
 
 Each run has two jobs in parallel:
