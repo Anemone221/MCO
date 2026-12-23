@@ -220,7 +220,11 @@ export class RateLimiter {
       const wait = earliest - now;
       if (wait <= 0) return;
       await sleep(wait);
-      if (Date.now() >= bucket.blockedUntil) return;
+      // Go round again only if a new 429 pushed the block past the time this
+      // request already waited for. Comparing against Date.now() instead would
+      // make a timer that fires a millisecond early re-enter the spacing branch
+      // above and charge the request a second full slot (6 s on a 20/1m bucket).
+      if (bucket.blockedUntil <= earliest) return;
     }
   }
 

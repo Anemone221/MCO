@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseRateLimit, parseRetryAfter, RateLimiter, routePattern } from '@main/esi/rate-limiter';
 
 function headers(init: Record<string, string>): Headers {
@@ -212,6 +212,30 @@ describe('RateLimiter route buckets', () => {
     await limiter.acquire('/characters/1/location/', 1);
     limiter.release();
     expect(Date.now() - start).toBeGreaterThanOrEqual(70);
+  });
+
+  it('does not charge a second spacing slot when the block timer wakes early', async () => {
+    const limiter = new RateLimiter({ minSpacingMs: 0 });
+    // A 20/1m bucket at 0 remaining is also "low": one slot is 6 s.
+    limiter.blockRoute(
+      '/characters/1/location/',
+      1,
+      new Headers({ ...Object.fromEntries(bucketHeaders(0, '20/1m')), 'retry-after': '0.08' }),
+      60,
+    );
+    // Mid-sleep, make the clock read 10 ms behind, as if the timer fired early.
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() - skew);
+    setTimeout(() => (skew = 10), 40);
+    try {
+      const start = realNow();
+      await limiter.acquire('/characters/1/location/', 1);
+      limiter.release();
+      expect(realNow() - start).toBeLessThan(1000);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('uses a group learned earlier when the 429 itself has no headers', () => {
