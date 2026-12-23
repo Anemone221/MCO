@@ -38,6 +38,8 @@ import {
   getCharacterMiningLedger,
   getCharacterWallet,
   getCharacterWalletJournal,
+  getAlliancePublic,
+  getCorporationPublic,
 } from '../esi/endpoints';
 import {
   getAllCloneMeta,
@@ -61,6 +63,7 @@ import {
   upsertCharacterFatigue,
 } from '../db/repositories/characterFatigue';
 import { upsertCharacterAttributes } from '../db/repositories/characterAttributes';
+import { getEntityNames, upsertEntityName } from '../db/repositories/entityNames';
 import { listCharacterWallets, upsertCharacterWallet } from '../db/repositories/characterWallet';
 import { upsertUnreadMail } from '../db/repositories/characterMail';
 import { upsertCharacterOnline } from '../db/repositories/characterOnline';
@@ -178,6 +181,24 @@ const SYNC_TASKS: SyncTask[] = [
           finishDate: q.finish_date ?? null,
         })),
       );
+    },
+  },
+  {
+    // Names for the corp and alliance ids the Skills task just stored. Public
+    // routes, and the ESI response cache dedupes them: a roster sits in a
+    // handful of corps, so this is a few requests per cache window however
+    // many characters share them. Best-effort — an unnamed corp is cosmetic.
+    name: 'Affiliation',
+    async run({ characterId }) {
+      const character = getCharacter(characterId);
+      if (character?.corpId != null) {
+        const corp = await getCorporationPublic(character.corpId);
+        upsertEntityName('corporation', character.corpId, corp.name, corp.ticker);
+      }
+      if (character?.allianceId != null) {
+        const alliance = await getAlliancePublic(character.allianceId);
+        upsertEntityName('alliance', character.allianceId, alliance.name, alliance.ticker);
+      }
     },
   },
   {
@@ -635,6 +656,8 @@ export function buildRoster(): RosterEntry[] {
   const locations = new Map(listCharacterLocations().map((l) => [l.characterId, l]));
   const fatigue = new Map(listCharacterFatigue().map((f) => [f.characterId, f]));
   const wallets = new Map(listCharacterWallets().map((w) => [w.characterId, w.balance]));
+  const corporations = getEntityNames('corporation');
+  const alliances = getEntityNames('alliance');
   const online = onlineByCharacter();
   const cloneMeta = getAllCloneMeta();
   const totalSp = getTotalSpByCharacter();
@@ -668,6 +691,10 @@ export function buildRoster(): RosterEntry[] {
       training: trainingStatusFromQueue(queue, trainingNames),
       queueLength: queue.length,
       queueEndDate: queue.length > 0 ? (queue[queue.length - 1]!.finishDate ?? null) : null,
+      corporation:
+        character.corpId !== null ? (corporations.get(character.corpId) ?? null) : null,
+      alliance:
+        character.allianceId !== null ? (alliances.get(character.allianceId) ?? null) : null,
       systemName: system?.name ?? null,
       shipTypeName: loc?.shipTypeId != null ? (shipNames.get(loc.shipTypeId) ?? null) : null,
       jumpFatigue: fat ? { expireDate: fat.jumpFatigueExpireDate } : null,

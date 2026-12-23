@@ -92,6 +92,7 @@ The profile's version is shown in Settings → About.
 | 44 | tag_sort_order | `tags.sort_order` |
 | 45 | character_wallet_history | `character_wallet_history` |
 | 46 | character_mail | `character_mail` |
+| 47 | entity_names | `entity_names` |
 
 ## Schema reference
 
@@ -141,6 +142,9 @@ The profile's version is shown in Settings → About.
   current balance, so this can't be re-downloaded. Feeds the Dashboard's wallet trend.
 - **`character_mail`** — unread mail count + `updated_at`, scope-gated
   (`esi-mail.read_mail.v1`). The count only; no mail is fetched or stored.
+- **`entity_names`** — public name + ticker of each corporation and alliance a
+  character belongs to, keyed `(kind, id)`; written by the sync's *Affiliation* task
+  from `characters.corp_id` / `alliance_id`. One row per entity, not per character.
 - **`character_attributes`** — the five neural attributes plus remap state
   (`bonus_remaps`, `last_remap_date`, `accrued_remap_cooldown_date` — nullable,
   ESI omits them for a never-remapped character).

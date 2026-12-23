@@ -252,6 +252,16 @@ export function getCorporationPublic(corporationId: number): Promise<EsiCorporat
   return esiGet<EsiCorporationPublic>(`/corporations/${corporationId}`);
 }
 
+export interface EsiAlliancePublic {
+  name: string;
+  ticker: string;
+}
+
+/** Public alliance info (name + ticker) — no authorization required. */
+export function getAlliancePublic(allianceId: number): Promise<EsiAlliancePublic> {
+  return esiGet<EsiAlliancePublic>(`/alliances/${allianceId}`);
+}
+
 export interface EsiServerStatus {
   players: number;
   server_version: string;

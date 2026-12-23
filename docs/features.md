@@ -83,12 +83,17 @@ loads on its own channel and reads stored data only, with no ESI calls.
 
 ## Roster (`/roster`, `pages/Roster.tsx`)
 
-The home table: every character with account, capability tags, last-known location and
+The home table: every character with account, corporation, alliance, capability tags, last-known location and
 ship, currently-training skill, time left, queue left, jump fatigue, jump-clone
 availability (ready vs. cooldown countdown), total SP, wallet balance, and last sync.
 Built by `buildRoster()` (`services/characterSync.ts`).
 
-- **Filters**: free-text search (name / account / training skill / system / ship / tag),
+- **Corporation / Alliance** columns: names from `entity_names`, filled by the sync's
+  best-effort *Affiliation* task (public `/corporations/{id}`, `/alliances/{id}`; the
+  ESI cache makes it one request per entity per cache window). The ticker is the cell's
+  tooltip; no alliance (or a name not yet resolved) shows "—".
+- **Filters**: free-text search (name / account / corp / alliance (name or ticker) /
+  training skill / system / ship / tag),
   account (incl. "unassigned"), training vs. idle, online status, and tag. The search box reuses the
   characterId → tag-names lookup the Tags column sorts by, so a tag needle matches
   across tags where the dropdown narrows to exactly one.

@@ -114,7 +114,7 @@ function rosterEntry(): RosterEntry {
       id: 96_000_010,
       name: 'Secret Pilot',
       corpId: 1,
-      allianceId: null,
+      allianceId: 2,
       accountId: 3,
       addedAt: '2026-01-01T00:00:00Z',
       refreshedAt: null,
@@ -130,6 +130,8 @@ function rosterEntry(): RosterEntry {
     },
     queueLength: 0,
     queueEndDate: null,
+    corporation: { name: 'Secret Industries', ticker: 'SCRT' },
+    alliance: { name: 'Secret Alliance', ticker: 'SALLY' },
     systemName: '1DQ1-A',
     shipTypeName: 'Rorqual',
     jumpFatigue: null,
@@ -145,6 +147,10 @@ describe('demoRosterEntry', () => {
     expect(entry.character.name).not.toBe('Secret Pilot');
     expect(entry.accountLabel).not.toBe('Krab Farm');
     expect(entry.systemName).not.toBe('1DQ1-A');
+    expect(entry.corporation?.name).not.toBe('Secret Industries');
+    expect(entry.corporation?.ticker).not.toBe('SCRT');
+    expect(entry.alliance?.name).not.toBe('Secret Alliance');
+    expect(entry.alliance?.ticker).not.toBe('SALLY');
     expect(entry.character.id).toBe(96_000_010);
     expect(entry.totalSp).toBe(55_000_000);
     expect(entry.shipTypeName).toBe('Rorqual');

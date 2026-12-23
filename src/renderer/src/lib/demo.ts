@@ -12,6 +12,7 @@ import type {
   CloneBoardEntry,
   CloneLocation,
   DashboardSummary,
+  EntityName,
   FitAnalysis,
   GroupDetail,
   GroupSkillComparison,
@@ -198,6 +199,25 @@ const accountLabels = makeAssigner(ACCOUNT_WORDS.length, (i) => `Account ${pick(
 /** Alt-corp names reuse the station-corp pool — they read like corporations. */
 const corpNames = makeAssigner(STATION_CORPS.length, (i) => pick(STATION_CORPS, i));
 
+const ALLIANCE_WORDS = [
+  'Covenant', 'Concord', 'Accord', 'Directorate', 'Coalition', 'Pact', 'Assembly', 'Compact',
+];
+
+/** Region-flavoured alliance names: "Duskmarch Covenant". */
+const allianceNames = makeAssigner(REGIONS.length * ALLIANCE_WORDS.length, (i) => {
+  const region = pick(REGIONS, i).replace(/^The /, '');
+  return `${region} ${pick(ALLIANCE_WORDS, Math.floor(i / REGIONS.length))}`;
+});
+
+/** A ticker made from a fake name's initials, so it matches the name it sits beside. */
+function demoTicker(fakeName: string): string {
+  return fakeName
+    .split(/\s+/)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join('')
+    .slice(0, 5);
+}
+
 // ---------------------------------------------------------------------------
 // Field scrubbers
 
@@ -273,11 +293,26 @@ function demoJumpClone(clone: JumpCloneEntry): JumpCloneEntry {
   return { ...clone, locationName: demoLocationName(clone.locationName) };
 }
 
+/** A roster character's corporation/alliance, renamed by entity id. */
+function demoEntity(
+  assigner: Assigner,
+  prefix: string,
+  id: number | null,
+  entity: EntityName | null,
+): EntityName | null {
+  if (entity === null || id === null) return null;
+  const name = assign(assigner, `${prefix}:${id}`);
+  remember(entity.name, name);
+  return { name, ticker: entity.ticker === null ? null : demoTicker(name) };
+}
+
 export function demoRosterEntry(entry: RosterEntry): RosterEntry {
   return {
     ...entry,
     character: demoSummary(entry.character),
     accountLabel: demoAccountLabel(entry.accountLabel),
+    corporation: demoEntity(corpNames, 'corp', entry.character.corpId, entry.corporation),
+    alliance: demoEntity(allianceNames, 'alliance', entry.character.allianceId, entry.alliance),
     systemName: demoSystemName(entry.systemName),
   };
 }

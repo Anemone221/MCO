@@ -967,6 +967,24 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    // Names and tickers of the corporations and alliances characters belong
+    // to, for the Roster's Corporation and Alliance columns. Keyed by entity,
+    // not by character: a roster of 90 sits in a handful of corps, so each name
+    // is stored once. `characters.corp_id` / `alliance_id` stay the link.
+    version: 47,
+    name: 'entity_names',
+    sql: `
+      CREATE TABLE entity_names (
+        kind       TEXT NOT NULL CHECK (kind IN ('corporation', 'alliance')),
+        id         INTEGER NOT NULL,
+        name       TEXT NOT NULL,
+        ticker     TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (kind, id)
+      ) WITHOUT ROWID;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -22,6 +22,8 @@ function entry(overrides: {
   accountLabel?: string | null;
   totalSp?: number;
   refreshedAt?: string | null;
+  corporation?: RosterEntry['corporation'];
+  alliance?: RosterEntry['alliance'];
   systemName?: string | null;
   shipTypeName?: string | null;
   jumpFatigue?: RosterEntry['jumpFatigue'];
@@ -46,6 +48,8 @@ function entry(overrides: {
     totalSp: overrides.totalSp ?? 0,
     queueLength: overrides.queueLength ?? 0,
     queueEndDate: overrides.queueEndDate ?? null,
+    corporation: overrides.corporation ?? null,
+    alliance: overrides.alliance ?? null,
     systemName: overrides.systemName ?? null,
     shipTypeName: overrides.shipTypeName ?? null,
     jumpFatigue: overrides.jumpFatigue ?? null,
@@ -249,6 +253,40 @@ describe('sortRoster', () => {
     const input = [...roster];
     sortRoster(input, { key: 'sp', dir: 'desc' });
     expect(input).toEqual(roster);
+  });
+});
+
+describe('corporation and alliance columns', () => {
+  const pilots = [
+    entry({ id: 1, name: 'Alice', corporation: { name: 'Zeta Works', ticker: 'ZETA' } }),
+    entry({
+      id: 2,
+      name: 'Bob',
+      corporation: { name: 'Alpha Mining', ticker: 'AMIN' },
+      alliance: { name: 'Goonish Swarm', ticker: 'GSW' },
+    }),
+    entry({ id: 3, name: 'Carol' }),
+  ];
+
+  it('matches corporation and alliance by name or ticker', () => {
+    const search = (s: string) =>
+      filterRoster(pilots, { ...NO_ROSTER_FILTERS, search: s }).map((e) => e.character.id);
+    expect(search('zeta works')).toEqual([1]);
+    expect(search('amin')).toEqual([2]);
+    expect(search('gsw')).toEqual([2]);
+  });
+
+  it('sorts by corporation with unresolved corporations last both ways', () => {
+    const ids = (dir: 'asc' | 'desc') =>
+      sortRoster(pilots, { key: 'corporation', dir }).map((e) => e.character.id);
+    expect(ids('asc')).toEqual([2, 1, 3]);
+    expect(ids('desc')).toEqual([1, 2, 3]);
+  });
+
+  it('sorts by alliance with alliance-less characters last', () => {
+    expect(
+      sortRoster(pilots, { key: 'alliance', dir: 'asc' }).map((e) => e.character.id),
+    ).toEqual([2, 1, 3]);
   });
 });
 

@@ -21,6 +21,8 @@ function entry(id: number, accountId: number | null, isTraining = false): Roster
     totalSp: 0,
     queueLength: isTraining ? 1 : 0,
     queueEndDate: null,
+    corporation: null,
+    alliance: null,
     systemName: null,
     shipTypeName: null,
     jumpFatigue: null,

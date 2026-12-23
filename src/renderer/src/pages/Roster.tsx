@@ -6,7 +6,12 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { Link } from 'react-router-dom';
-import type { GroupObjectiveStatus, RosterEntry, RosterPlanColumn } from '@shared/types';
+import type {
+  EntityName,
+  GroupObjectiveStatus,
+  RosterEntry,
+  RosterPlanColumn,
+} from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
 import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
@@ -52,6 +57,18 @@ interface TagMenuState {
   y: number;
   characterId: number;
   characterName: string;
+}
+
+/** Corporation or alliance name; the ticker rides along as a tooltip. */
+function EntityCell({ entity }: { entity: EntityName | null }) {
+  if (!entity) {
+    return (
+      <td>
+        <span className="muted">—</span>
+      </td>
+    );
+  }
+  return <td title={entity.ticker ? `[${entity.ticker}]` : undefined}>{entity.name}</td>;
 }
 
 function TrainingCell({ entry }: { entry: RosterEntry }) {
@@ -430,7 +447,7 @@ export default function Roster() {
         <div className="filter-bar">
           <input
             type="search"
-            placeholder="Search name, account, skill, or tag…"
+            placeholder="Search name, account, corp, skill, or tag…"
             value={filters.search}
             onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
             data-testid="roster-search"
@@ -698,6 +715,8 @@ export default function Roster() {
                       </select>
                     </td>
                   )}
+                  {columns.corporation && <EntityCell entity={entry.corporation} />}
+                  {columns.alliance && <EntityCell entity={entry.alliance} />}
                   {columns.tags && (
                     <td>
                       {tagNames.has(entry.character.id) ? (

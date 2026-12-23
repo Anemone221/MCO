@@ -238,6 +238,10 @@ export function answerCharacter(eve: FakeEve, characterId: number, name: string)
   eve.esi(base, {
     body: { name, corporation_id: 98000001, alliance_id: 99000001, birthday: '2015-01-01T00:00:00Z' },
   });
+  eve.esi('/corporations/98000001', {
+    body: { name: 'Test Holdings', ticker: 'TESTH', member_count: 2, ceo_id: characterId },
+  });
+  eve.esi('/alliances/99000001', { body: { name: 'Test Alliance', ticker: 'TSTA' } });
   eve.esi(`${base}/skills`, {
     body: {
       total_sp: 1_280_000,

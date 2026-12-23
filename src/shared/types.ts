@@ -97,6 +97,12 @@ export interface TrainingStatus {
   finishDate: string | null;
 }
 
+/** A corporation's or alliance's public name and ticker. */
+export interface EntityName {
+  name: string;
+  ticker: string | null;
+}
+
 export interface RosterEntry {
   character: CharacterSummary;
   accountLabel: string | null;
@@ -106,6 +112,10 @@ export interface RosterEntry {
   queueLength: number;
   /** Finish date of the last queue entry; null when the queue is empty or paused. */
   queueEndDate: string | null;
+  /** The character's corporation; null until synced or while its name is unresolved. */
+  corporation: EntityName | null;
+  /** The character's alliance; null when not in one, or while its name is unresolved. */
+  alliance: EntityName | null;
   /** Last-known solar system name, or null if never synced / unresolved. */
   systemName: string | null;
   /** Last-known ship type name (what the character is flying), or null. */

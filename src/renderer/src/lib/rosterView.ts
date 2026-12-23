@@ -1,4 +1,4 @@
-import type { RosterEntry } from '@shared/types';
+import type { EntityName, RosterEntry } from '@shared/types';
 import { summarizeQueue } from './groupView';
 
 export type TrainingFilter = 'all' | 'training' | 'idle';
@@ -26,6 +26,8 @@ export const NO_ROSTER_FILTERS: RosterFilters = {
 export type RosterSortKey =
   | 'name'
   | 'account'
+  | 'corporation'
+  | 'alliance'
   | 'tags'
   | 'location'
   | 'ship'
@@ -57,6 +59,8 @@ export type PlanProgressLookup = Map<number, Map<number, number>>;
  */
 export type RosterColumnKey =
   | 'account'
+  | 'corporation'
+  | 'alliance'
   | 'tags'
   | 'location'
   | 'ship'
@@ -71,6 +75,8 @@ export type RosterColumnKey =
 
 export const ROSTER_COLUMNS: { key: RosterColumnKey; label: string; numeric?: boolean }[] = [
   { key: 'account', label: 'Account' },
+  { key: 'corporation', label: 'Corporation' },
+  { key: 'alliance', label: 'Alliance' },
   { key: 'tags', label: 'Tags' },
   { key: 'location', label: 'Location' },
   { key: 'ship', label: 'Ship' },
@@ -89,6 +95,8 @@ export type ColumnVisibility = Record<RosterColumnKey, boolean>;
 /** Everything visible by default. */
 export const DEFAULT_COLUMN_VISIBILITY: ColumnVisibility = {
   account: true,
+  corporation: true,
+  alliance: true,
   tags: true,
   location: true,
   ship: true,
@@ -133,7 +141,8 @@ export function saveColumnVisibility(visibility: ColumnVisibility): void {
 }
 
 /**
- * Search matches character name, account label, the skill currently training,
+ * Search matches character name, account label, corporation and alliance
+ * (name or ticker), the skill currently training,
  * location, ship, and — given the same characterId → joined tag names lookup
  * {@link sortRoster} takes — capability tags, so "cyno" finds every character
  * tagged for it without touching the single-tag dropdown.
@@ -161,6 +170,8 @@ export function filterRoster(
       const haystack = [
         entry.character.name,
         entry.accountLabel ?? '',
+        entityText(entry.corporation),
+        entityText(entry.alliance),
         entry.training.currentSkillName ?? '',
         entry.systemName ?? '',
         entry.shipTypeName ?? '',
@@ -172,6 +183,11 @@ export function filterRoster(
     }
     return true;
   });
+}
+
+/** Name and ticker of a corp/alliance, for the search haystack. */
+function entityText(entity: EntityName | null): string {
+  return entity ? `${entity.name}\n${entity.ticker ?? ''}` : '';
 }
 
 /** Millis until the training queue finishes; idle characters sort past everyone. */
@@ -263,6 +279,15 @@ export function sortRoster(
         }
         cmp = (a.accountLabel ?? '').localeCompare(b.accountLabel ?? '');
         break;
+      case 'corporation':
+      case 'alliance': {
+        // Unresolved (or, for alliance, none) groups at the end regardless of direction.
+        const ae = sort.key === 'corporation' ? a.corporation : a.alliance;
+        const be = sort.key === 'corporation' ? b.corporation : b.alliance;
+        if ((ae === null) !== (be === null)) return ae === null ? 1 : -1;
+        cmp = (ae?.name ?? '').localeCompare(be?.name ?? '');
+        break;
+      }
       case 'tags': {
         // Untagged characters group at the end regardless of direction.
         const at = tagNames?.get(a.character.id) ?? '';
