@@ -68,15 +68,18 @@ test('packages the native module and icons outside the asar', () => {
   // better-sqlite3 ships a native .node binary that cannot be loaded from
   // inside an asar archive, so asarUnpack must keep it on disk.
   const unpacked = join(resourcesDir, 'app.asar.unpacked');
-  const nativeModule = join(
-    unpacked,
-    'node_modules',
-    'better-sqlite3',
-    'build',
-    'Release',
-    'better_sqlite3.node',
-  );
-  expect(existsSync(nativeModule), 'better-sqlite3 was packed into the asar').toBe(true);
+  // better-sqlite3 13+ is a Node-API addon: it ships prebuilt binaries in
+  // prebuilds/<platform>-<arch>.node and only uses build/Release when one was
+  // compiled on purpose. Either one, unpacked, is what loads at run time.
+  const moduleDir = join(unpacked, 'node_modules', 'better-sqlite3');
+  const candidates = [
+    join(moduleDir, 'build', 'Release', 'better_sqlite3.node'),
+    join(moduleDir, 'prebuilds', `${process.platform}-${process.arch}.node`),
+  ];
+  expect(
+    candidates.some((file) => existsSync(file)),
+    'better-sqlite3 was packed into the asar',
+  ).toBe(true);
 
   // nativeImage does not reliably read window/tray icons from inside an asar,
   // so resources/ is unpacked too. A silently missing tray icon means no

@@ -912,6 +912,10 @@ test('the Dashboard sums up a large fleet: what needs doing, and what is coming 
 
   const app = await launchApp(userDataDir);
   const window = await app.firstWindow();
+  // firstWindow() can resolve on the blank document the window starts with,
+  // before the renderer's index.html replaces it; evaluating then races that
+  // navigation and loses the execution context. Wait for the real page.
+  await window.waitForURL(/\/renderer\/index\.html/);
   await window.evaluate(() => localStorage.setItem('mco-settings-sync-collapsed', '1'));
 
   await expect(window.getByTestId('tile-characters-training')).toContainText('93 / 93');

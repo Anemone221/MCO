@@ -400,7 +400,7 @@ a release lands and links to it, but the new DMG is a manual download.
 
 ### Build from source instead
 
-**Requirements:** Node.js ≥ 20.19 and git.
+**Requirements:** Node.js ≥ 22 and git.
 
 ```bash
 git clone https://github.com/Anemone221/MCO.git

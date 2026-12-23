@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js ≥ 20.19 (CI uses 22)
+- Node.js ≥ 22 (better-sqlite3 13 requires it; CI uses 22)
 - `npm ci` (postinstall runs `electron-builder install-app-deps` to rebuild
   better-sqlite3's native binary against Electron)
 
