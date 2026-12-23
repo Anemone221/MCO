@@ -65,6 +65,12 @@ export interface Tag {
    * a hand-assigned tag.
    */
   skillRules: TagSkillRule[];
+  /**
+   * A fit that hands this tag out instead of skill rules: everyone the fit
+   * analysis says can fly it fully gets the tag, after each sync. A tag has
+   * either skill rules or a fit, never both. Null when not set.
+   */
+  fitId: number | null;
 }
 
 /** One skill of a tag's auto-assign rule set. */

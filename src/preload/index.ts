@@ -108,6 +108,7 @@ const api: McoApi = {
     removeMember: call(IpcChannel.tagsRemoveMember),
     removeMembers: call(IpcChannel.tagsRemoveMembers),
     setSkillRules: call(IpcChannel.tagsSetSkillRules),
+    setFitRule: call(IpcChannel.tagsSetFitRule),
     reorder: call(IpcChannel.tagsReorder),
   },
   sde: {

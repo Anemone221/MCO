@@ -93,6 +93,7 @@ The profile's version is shown in Settings → About.
 | 45 | character_wallet_history | `character_wallet_history` |
 | 46 | character_mail | `character_mail` |
 | 47 | entity_names | `entity_names` |
+| 48 | tag_fit_rule | `tags.fit_id` |
 
 ## Schema reference
 
@@ -262,6 +263,8 @@ Sync writes use a replace-all-rows-in-a-transaction pattern (`replaceSkills`,
   `tags.sort_order` is the user's importance order (1 = most important); every tag
   list and every character's chips are read `ORDER BY sort_order, name`. New tags go
   last; `reorderTags` rewrites the whole order. v44 seeded it from the old name order.
+  `tags.fit_id` (v48, `REFERENCES fits ON DELETE SET NULL`) hands the tag out by a fit
+  instead of skill rules: see `tag_skill_rules` below.
   See the Organization model section of [CLAUDE.md](../CLAUDE.md#organization-model) for
   why groups and tags are deliberately separate concepts.
 - **`tag_skill_rules`** — `(tag_id, skill_type_id, min_level 1..5, rule_group)`: a
@@ -270,10 +273,13 @@ Sync writes use a replace-all-rows-in-a-transaction pattern (`replaceSkills`,
   tag is added to `character_tags` (one `INSERT … SELECT … HAVING COUNT(DISTINCT
   rule_group)` in `applyTagSkillRules`), on rule save and after each character sync.
   Rules only add. Groups are renumbered 1..n per tag on save; rules saved before v43
-  each got their own group, so they all stay required.
+  each got their own group, so they all stay required. A tag has skill rules *or* a
+  `fit_id`, never both: `setTagSkillRules` clears `fit_id`, `setTagFit` deletes the
+  rules. Fit rules need fit analysis, so they are applied above the repository, in
+  `services/tagRuleService.ts` (`applyTagFitRules`, via `addRuleMatchesToTag`).
 - **`tag_rule_opt_outs`** — `(tag_id, character_id)`: rule-matched characters the user
-  untagged by hand, skipped by `applyTagSkillRules`. Written by the remove-member calls
-  only while the tag has rules; cleared by the add-member calls. Both tables cascade
+  untagged by hand, skipped by `applyTagSkillRules` and `addRuleMatchesToTag`. Written by
+  the remove-member calls only while the tag has rules (skills or a fit); cleared by the add-member calls. Both tables cascade
   away with the tag (and opt-outs with the character).
 
 ### Content the user imports

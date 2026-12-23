@@ -13,6 +13,7 @@ import {
   setTagColor,
   setTagSkillRules,
 } from '../../db/repositories/tags';
+import { setTagFitRule } from '../../services/tagRuleService';
 import { handle } from '../handle';
 
 export function registerTagChannels(): void {
@@ -39,6 +40,9 @@ export function registerTagChannels(): void {
   );
   handle(IpcChannel.tagsSetSkillRules, (_event, tagId: number, rules: TagSkillRule[]) =>
     setTagSkillRules(tagId, rules),
+  );
+  handle(IpcChannel.tagsSetFitRule, (_event, tagId: number, fitId: number | null) =>
+    setTagFitRule(tagId, fitId),
   );
   handle(IpcChannel.tagsReorder, (_event, tagIds: number[]) => reorderTags(tagIds));
 }

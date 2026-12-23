@@ -292,8 +292,17 @@ in [CLAUDE.md](../CLAUDE.md#organization-model).
 roster chips, tag filters, context menus, group member rows — and what the roster's
 Tags-column sort compares, so the most important capability leads. New tags start last.
 
-**Skill rules (auto-assign).** A tag's "Skill rules" button opens a dialog that
-lists and edits a set of skill
+**Auto-assign rules.** A tag's "Rules" button opens a dialog with two modes, **By
+skills** and **By fit**; a tag uses one or the other (saving one replaces the other).
+
+*By fit:* pick an imported fit, and every character the fit analysis says can fly it
+*fully* — the fit page's "Can fly fully" bucket, `fitService.ts`
+`charactersWhoCanFly`, finished queue entries included — gets the tag
+(`tags.setFitRule`, stored as `tags.fit_id`). A fit whose hull did not resolve tags
+nobody. It is re-checked after every sync, honours the same hand-untick opt-out as skill
+rules, and deleting the fit turns auto-assign off while keeping the tags it handed out.
+
+*By skills:* the dialog lists and edits a set of skill
 requirements, one row each (skill + minimum level; *every* row must be met, checked
 against the trained level the same way fit analysis checks it). A row can hold
 alternatives — it is then met by *any one* of its skills (AND across rows, OR within
@@ -306,13 +315,13 @@ so a newly patched-in variant joins on the next SDE import. A row's "or…" butt
 adds any other skill as an alternative to that row. Saving applies them to the whole roster
 at once (`tags.setSkillRules`, which returns how many characters were newly tagged).
 After that, `syncCharacter` re-checks the rules for each character it syncs
-(`applyTagSkillRules(characterId)`), so a newly added character is tagged on its
+(`tagRuleService.ts` `applyTagRules(characterId)`, skills and fits), so a newly added character is tagged on its
 first sync and a character that finishes training is tagged on the next hourly sweep.
 Rules only ever add the tag. Unticking a rule-matched character by hand records an
 opt-out (`tag_rule_opt_outs`) so the next sync doesn't put it back; ticking it again
 clears the opt-out. Removing every rule turns auto-assign off and keeps the tags
-already handed out. The card itself only says **Auto: Yes / No** (the skills are its
-tooltip), so every tag card stays the same height however many rules it has; the
+already handed out. The card itself only says **Auto: Skills / Fit / No** (the skills
+or the fit are its tooltip), so every tag card stays the same height however many rules it has; the
 dialog stays open after saving to report how many characters were newly tagged.
 
 ## Location (`/location`, `pages/Location.tsx`)

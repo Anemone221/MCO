@@ -985,6 +985,19 @@ export const MIGRATIONS: Migration[] = [
       ) WITHOUT ROWID;
     `,
   },
+  {
+    // A tag can be handed out by a fit instead of skill rules: every character
+    // the fit analysis says can fly it fully gets the tag, after each sync and
+    // when the fit is chosen (services/tagRuleService.ts). A tag uses one or the
+    // other — choosing a fit clears its skill rules and saving skill rules
+    // clears the fit. Deleting the fit turns auto-assign off and keeps the
+    // tags it already handed out, as removing skill rules does.
+    version: 48,
+    name: 'tag_fit_rule',
+    sql: `
+      ALTER TABLE tags ADD COLUMN fit_id INTEGER REFERENCES fits(id) ON DELETE SET NULL;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -97,6 +97,7 @@ export const IpcChannel = {
   tagsRemoveMember: 'tags:removeMember',
   tagsRemoveMembers: 'tags:removeMembers',
   tagsSetSkillRules: 'tags:setSkillRules',
+  tagsSetFitRule: 'tags:setFitRule',
   tagsReorder: 'tags:reorder',
   sdeStatus: 'sde:status',
   sdeImport: 'sde:import',
@@ -384,6 +385,13 @@ export interface McoApi {
      * Rules are re-checked after every character sync.
      */
     setSkillRules: (tagId: number, rules: TagSkillRule[]) => Promise<number>;
+    /**
+     * Hand a tag out by a fit instead (null = off): everyone who can fly it
+     * fully gets the tag now and after every sync. Replaces the tag's skill
+     * rules (and saving skill rules clears the fit). Resolves to how many
+     * characters gained the tag.
+     */
+    setFitRule: (tagId: number, fitId: number | null) => Promise<number>;
     /** Set the tag order, most important first; every tag list and chip row follows it. */
     reorder: (tagIds: number[]) => Promise<void>;
   };

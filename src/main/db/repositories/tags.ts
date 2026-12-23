@@ -7,12 +7,16 @@ interface TagRow {
   color: string | null;
 }
 
+interface TagListRow extends TagRow {
+  fit_id: number | null;
+}
+
 /** Every tag (capability) with the character ids that have it attached and its auto-assign rules. */
 export function listTags(): Tag[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT id, name, color FROM tags ORDER BY sort_order, name')
-    .all() as TagRow[];
+    .prepare('SELECT id, name, color, fit_id FROM tags ORDER BY sort_order, name')
+    .all() as TagListRow[];
 
   const memberRows = db
     .prepare('SELECT tag_id, character_id FROM character_tags')
@@ -44,6 +48,7 @@ export function listTags(): Tag[] {
     color: row.color,
     characterIds: membersByTag.get(row.id) ?? [],
     skillRules: rulesByTag.get(row.id) ?? [],
+    fitId: row.fit_id,
   }));
 }
 
@@ -84,7 +89,7 @@ export function createTag(name: string, color: string | null = null): Tag {
        VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tags))`,
     )
     .run(name, color);
-  return { id: Number(info.lastInsertRowid), name, color, characterIds: [], skillRules: [] };
+  return { id: Number(info.lastInsertRowid), name, color, characterIds: [], skillRules: [], fitId: null };
 }
 
 /**
@@ -125,11 +130,14 @@ const DELETE_MEMBER = 'DELETE FROM character_tags WHERE tag_id = ? AND character
 const DELETE_OPT_OUT = 'DELETE FROM tag_rule_opt_outs WHERE tag_id = ? AND character_id = ?';
 /**
  * Unticking a rule-driven tag by hand is remembered, so the next sync does not
- * put it straight back. Only recorded while the tag has rules: an opt-out on a
- * hand-assigned tag would silently exempt the character from rules added later.
+ * put it straight back. Only recorded while the tag has rules (skills or a
+ * fit): an opt-out on a hand-assigned tag would silently exempt the character
+ * from rules added later.
  */
 const INSERT_OPT_OUT = `INSERT OR IGNORE INTO tag_rule_opt_outs (tag_id, character_id)
-  SELECT ?, ? WHERE EXISTS (SELECT 1 FROM tag_skill_rules WHERE tag_id = ?)`;
+  SELECT @tagId, @characterId WHERE
+    EXISTS (SELECT 1 FROM tag_skill_rules WHERE tag_id = @tagId)
+    OR EXISTS (SELECT 1 FROM tags WHERE id = @tagId AND fit_id IS NOT NULL)`;
 
 export function addTagToCharacter(tagId: number, characterId: number): void {
   addTagToCharacters(tagId, [characterId]);
@@ -161,7 +169,7 @@ export function removeTagFromCharacters(tagId: number, characterIds: number[]): 
     for (const characterId of ids) {
       // Only a character that actually held the tag opts out; an id that holds
       // nothing (or does not exist) leaves no trace.
-      if (del.run(tagId, characterId).changes > 0) optOut.run(tagId, characterId, tagId);
+      if (del.run(tagId, characterId).changes > 0) optOut.run({ tagId, characterId });
     }
   })(characterIds);
 }
@@ -174,7 +182,7 @@ export function removeTagFromCharacter(tagId: number, characterId: number): void
  * Replace a tag's auto-assign rules (an empty list turns auto-assign off), then
  * apply them across the roster at once. Returns how many characters gained the
  * tag. Characters already tagged keep it whatever the new rules say: rules only
- * ever add.
+ * ever add. Skill rules replace a fit rule: the tag's fit is cleared.
  *
  * Rules sharing a `group` are alternatives; a rule without one is its own
  * requirement. Groups are renumbered 1..n in order of first appearance, so the
@@ -189,6 +197,7 @@ export function setTagSkillRules(tagId: number, rules: TagSkillRule[]): number {
   );
   db.transaction(() => {
     del.run(tagId);
+    db.prepare('UPDATE tags SET fit_id = NULL WHERE id = ?').run(tagId);
     const groupIds = new Map<number, number>();
     let next = 0;
     for (const r of rules) {
@@ -238,4 +247,44 @@ export function applyTagSkillRules(characterId?: number): number {
     )
     .run(characterId === undefined ? {} : { characterId });
   return info.changes;
+}
+
+/**
+ * Point a tag's auto-assign at a fit (null turns it off). A fit replaces skill
+ * rules, so the tag's skill rules are removed. Applying it needs fit analysis,
+ * which lives above the repository layer: see services/tagRuleService.ts.
+ */
+export function setTagFit(tagId: number, fitId: number | null): void {
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare('DELETE FROM tag_skill_rules WHERE tag_id = ?').run(tagId);
+    db.prepare('UPDATE tags SET fit_id = ? WHERE id = ?').run(fitId, tagId);
+  })();
+}
+
+/** Every tag handed out by a fit, as tag id → fit id. */
+export function listTagFitRules(): Array<{ tagId: number; fitId: number }> {
+  return getDb()
+    .prepare('SELECT id AS tagId, fit_id AS fitId FROM tags WHERE fit_id IS NOT NULL')
+    .all() as Array<{ tagId: number; fitId: number }>;
+}
+
+/**
+ * Attach a rule-driven tag to the characters a rule matched, skipping any the
+ * user untagged by hand (the same opt-out skill rules honour). Returns how many
+ * were newly tagged.
+ */
+export function addRuleMatchesToTag(tagId: number, characterIds: number[]): number {
+  const db = getDb();
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO character_tags (tag_id, character_id)
+     SELECT @tagId, @characterId WHERE NOT EXISTS (
+       SELECT 1 FROM tag_rule_opt_outs WHERE tag_id = @tagId AND character_id = @characterId
+     )`,
+  );
+  let added = 0;
+  db.transaction((ids: number[]) => {
+    for (const characterId of ids) added += insert.run({ tagId, characterId }).changes;
+  })(characterIds);
+  return added;
 }
