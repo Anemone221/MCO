@@ -66,7 +66,7 @@ describe('batched reads agree with their per-character twins', () => {
     expect(getQueue(BOB)).toEqual([]);
   });
 
-  it('tags, in name order', () => {
+  it('tags, in the user-set importance order (new tags last)', () => {
     ensureCharacter(ALICE, 'Alice');
     ensureCharacter(BOB, 'Bob');
     const fax = createTag('Fax');
@@ -77,7 +77,7 @@ describe('batched reads agree with their per-character twins', () => {
 
     const batched = listTagsByCharacter();
     expect(batched.get(ALICE)).toEqual(listTagsForCharacter(ALICE));
-    expect(batched.get(ALICE)!.map((t) => t.name)).toEqual(['Cyno', 'Fax']);
+    expect(batched.get(ALICE)!.map((t) => t.name)).toEqual(['Fax', 'Cyno']);
     expect(batched.get(BOB)).toEqual(listTagsForCharacter(BOB));
   });
 

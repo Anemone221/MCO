@@ -133,6 +133,19 @@ export function getCharacterWallet(characterId: number): Promise<number> {
   return esiGet<number>(`/characters/${characterId}/wallet`, { characterId });
 }
 
+export interface EsiMailLabels {
+  /** Absent when ESI has nothing to count. */
+  total_unread_count?: number;
+}
+
+/**
+ * Mail labels, read only for the unread total they carry — the cheapest mail
+ * route, and the one that returns no mail. Requires esi-mail.read_mail.v1.
+ */
+export function getCharacterMailLabels(characterId: number): Promise<EsiMailLabels> {
+  return esiGet<EsiMailLabels>(`/characters/${characterId}/mail/labels`, { characterId });
+}
+
 export interface EsiOnlineStatus {
   online: boolean;
   last_login?: string;

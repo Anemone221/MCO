@@ -1162,7 +1162,7 @@ tr:focus-within .row-actions button {
   margin-top: 0.5rem;
 }
 
-/* A character logged in right now (Location page). Green like EVE's online indicator. */
+/* A character logged in right now. Green like EVE's online indicator. */
 .online-dot {
   display: inline-block;
   width: 0.5rem;
@@ -1171,6 +1171,32 @@ tr:focus-within .row-actions button {
   background: var(--ok);
   margin-right: 0.35rem;
   vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* Offline is routine: a hollow neutral ring, not a warning. */
+.online-dot--offline {
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid var(--muted);
+}
+
+/* Same footprint as the dot, so names stay aligned down a table. */
+.online-unknown {
+  display: inline-block;
+  width: 0.5rem;
+  margin-right: 0.35rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* In the roster's flex name cell the gap already spaces the marker. */
+.cell-with-avatar > .online-dot,
+.cell-with-avatar > .online-unknown {
+  margin-right: 0;
 }
 
 /* Clone heading with its critical-pod toggle at the far end. */
@@ -1418,6 +1444,26 @@ details.clone-block > p {
 }
 
 /* Group member picker: a dense, scrollable checkbox grid over the roster. */
+/* Tags page: a tag's place in the importance order, with its ↑/↓ controls. */
+.tag-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.tag-order button {
+  padding: 0 0.3rem;
+  line-height: 1.3;
+}
+
+.tag-order__rank {
+  min-width: 1.4rem;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Tags page: a tag's auto-assign skill rules, one compact row each. */
 .tag-auto {
   margin: 0.4rem 0 0;
@@ -1437,8 +1483,35 @@ details.clone-block > p {
   padding: 0.1rem 0;
 }
 
-.tag-rules__list li span {
+/* One requirement row: its alternative skills wrap inline, "or" between them. */
+.tag-rules__alts {
   flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.4rem;
+}
+
+.tag-rules__alt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.tag-rules__or {
+  font-size: 0.75rem;
+}
+
+.tag-rules__alt button {
+  padding: 0 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+/* The row the next pick joins as an alternative. */
+.tag-rules__list li.tag-rules__target {
+  background: var(--accent-dim);
+  border-radius: 4px;
 }
 
 .member-checklist {
@@ -1824,6 +1897,14 @@ details.clone-block > p {
   flex-direction: column;
   align-items: center;
   gap: 0.1rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.member-card__name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   max-width: 100%;
 }
@@ -2466,6 +2547,83 @@ details.clone-block > p {
   font-weight: 600;
 }
 
+/* Group skill comparison (pages/GroupSkills.tsx): one column per member, so the
+   cells are as narrow as a level allows and the names stand upright. */
+.data-table.skill-matrix {
+  width: auto;
+}
+
+.skill-matrix th,
+.skill-matrix td {
+  padding: 0.22rem 0.4rem;
+  white-space: nowrap;
+}
+
+.data-table.skill-matrix th {
+  vertical-align: bottom;
+}
+
+/* The skill name stays put while the members scroll sideways. */
+.skill-matrix td.skill-matrix__name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+
+.data-table.skill-matrix th.skill-matrix__name {
+  left: 0;
+  z-index: 3;
+}
+
+/* The hover tint is translucent, so it is layered on the panel color: the
+   cells passing underneath must not show through. */
+.skill-matrix tbody tr:hover td.skill-matrix__name {
+  background: linear-gradient(var(--row-hover), var(--row-hover)), var(--panel);
+}
+
+.data-table.skill-matrix th.skill-matrix__member {
+  text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.skill-matrix__member a {
+  display: block;
+  margin: 0 auto 0.25rem;
+  max-height: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  color: var(--text);
+}
+
+.data-table td.skill-matrix__cell {
+  text-align: center;
+  color: var(--muted);
+  border-left: 1px solid var(--border);
+}
+
+.data-table td.skill-matrix__cell--behind {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.data-table td.skill-matrix__cell--ahead {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.skill-matrix__partial {
+  font-size: 0.68rem;
+  font-weight: 400;
+}
+
+.skill-matrix__note {
+  margin: 0;
+}
+
 .plan-diff__legend {
   font-size: 0.75rem;
 }
@@ -3086,6 +3244,296 @@ body.is-row-dragging * {
    exact figures — they need a gap between them, not a card each. */
 .wallet-history-table {
   margin-top: 0.9rem;
+}
+
+/* Dashboard cards with something beside their title. */
+.dashboard-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.dashboard-card__head h3 {
+  margin: 0 auto 0 0;
+}
+
+.dashboard-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.dashboard-pair > .card {
+  min-width: 0;
+}
+
+/* Needs you: one row per kind of problem, names on demand. */
+.needs-you__rows,
+.needs-you__subjects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.needs-you__row + .needs-you__row {
+  border-top: 1px solid var(--border);
+}
+
+.needs-you__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+}
+
+.plain.needs-you__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  text-align: left;
+}
+
+.needs-you__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.needs-you__text .muted {
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.needs-you__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.needs-you__dot--danger {
+  background: var(--danger);
+}
+
+.needs-you__dot--warn {
+  background: var(--warn);
+}
+
+.needs-you__subjects {
+  max-height: 12rem;
+  overflow-y: auto;
+  padding: 0 0 0.4rem 1.1rem;
+  font-size: 0.8rem;
+}
+
+/* Timeline: a label column, then a track whose children sit at percentages of
+   the span. Grid lines and the now line repeat per lane, behind its bars. */
+.timeline__row {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+}
+
+.timeline__row--head {
+  border-top: none;
+}
+
+.timeline__label {
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem 0.5rem 0.3rem 0;
+  font-size: 0.8rem;
+}
+
+.timeline__label .muted {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline__track {
+  position: relative;
+  min-height: 1.4rem;
+  padding: 0.25rem 0;
+  overflow: hidden;
+}
+
+.timeline__tick {
+  position: absolute;
+  padding-left: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.timeline__line,
+.timeline__now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.timeline__now {
+  width: 2px;
+  background: var(--danger);
+}
+
+.timeline__slot {
+  position: relative;
+  height: 1.3rem;
+  margin-bottom: 0.15rem;
+}
+
+.timeline__bar {
+  --tone: var(--muted);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border: 1px solid var(--tone);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tone) 22%, transparent);
+}
+
+.timeline__bar--queue {
+  --tone: var(--ok);
+}
+
+.timeline__bar--queue-soon,
+.timeline__bar--den-operation {
+  --tone: var(--warn);
+}
+
+/* Blue to match the in-game fatigue timer, like .chip--fatigue. */
+.timeline__bar--fatigue {
+  --tone: var(--accent);
+}
+
+.timeline__bar--den-reinforced {
+  --tone: var(--danger);
+}
+
+.timeline__text {
+  position: absolute;
+  padding: 0 0.4rem;
+  font-size: 0.72rem;
+  line-height: 1.3rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.plain.timeline__more {
+  position: relative;
+  padding-left: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.plain.timeline__more:hover {
+  color: var(--text);
+}
+
+/* Skill calendar: one grid of counts, then the opened day's list. Both have a
+   bounded height (six rows at most; the list scrolls) however full the queues. */
+.skill-calendar__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.skill-calendar__head h3 {
+  margin: 0 auto 0 0;
+}
+
+.skill-calendar__period {
+  min-width: 8rem;
+  text-align: center;
+}
+
+.skill-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.skill-calendar__day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0.75rem 0 0.3rem;
+}
+
+.skill-calendar__day-head h4 {
+  margin: 0;
+}
+
+.skill-calendar__weekday {
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Doubled with .plain to outrank the base button styles. */
+.plain.skill-calendar__day {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 3.4rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-size: 0.75rem;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.plain.skill-calendar__day:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.plain.skill-calendar__day:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.skill-calendar__day--outside .skill-calendar__date {
+  color: var(--muted);
+}
+
+.skill-calendar__day--today .skill-calendar__date {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.plain.skill-calendar__day--selected,
+.plain.skill-calendar__day--selected:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.skill-calendar__list {
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.skill-calendar__more {
+  margin-top: 0.5rem;
 }
 
 /* Packed-circles chart: taller than the bar chart so 90+ circles breathe. */

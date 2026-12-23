@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { NOTIFICATION_KINDS, type NotificationKind } from '@shared/notifications';
 import type {
   BackgroundModeSettings,
@@ -18,7 +18,7 @@ import {
   reauthQueue,
   reauthReason,
   type ReauthEntry,
-} from '../lib/reauthQueue';
+} from '@shared/reauthQueue';
 import { THEMES, type ThemeId } from '../lib/theme';
 import { applyTheme, getStoredTheme } from '../theme';
 import StatusSquare from '../components/StatusSquare';
@@ -98,14 +98,24 @@ function SyncStateChip({ state }: { state: CharacterSyncState }) {
  * failure, a repository with no releases yet — rather than implying the build is
  * current.
  *
- * Installing happens from the banner, not here: this is the About section, and
- * a "Restart now" button several screens deep from where the update was
- * announced is a button people press by accident.
+ * "Check for updates" downloads what it finds (see `checkForUpdate` below), so
+ * this line carries the rest of that request through to "Restart to install".
+ * It can't rely on the banner for that: the banner stays hidden when automatic
+ * checks are off or the version was dismissed, which are exactly the profiles
+ * that check from here.
  */
-function UpdateSummary({ status }: { status: UpdateStatus }) {
+function UpdateSummary({
+  status,
+  onInstall,
+  installing,
+}: {
+  status: UpdateStatus;
+  onInstall: () => void;
+  installing: boolean;
+}) {
   if (status.state === 'downloading') {
     return (
-      <span className="muted">
+      <span className="muted" data-testid="update-summary">
         Downloading MCO {status.latestVersion}… {status.downloadPercent ?? 0}%
       </span>
     );
@@ -113,9 +123,19 @@ function UpdateSummary({ status }: { status: UpdateStatus }) {
 
   if (status.state === 'ready') {
     return (
-      <span className="muted">
-        MCO {status.latestVersion} is downloaded — restart to install it.
-      </span>
+      <>
+        <span className="muted" data-testid="update-summary">
+          MCO {status.latestVersion} is downloaded.
+        </span>
+        <button
+          type="button"
+          data-testid="settings-update-install"
+          onClick={onInstall}
+          disabled={installing}
+        >
+          Restart to install
+        </button>
+      </>
     );
   }
 
@@ -174,12 +194,16 @@ function SdeUpdateSummary({ status }: { status: SdeUpdateStatus }) {
 
 export default function Settings() {
   const [syncing, setSyncing] = useState(false);
-  const [syncCollapsed, setSyncCollapsed] = useState(loadSyncCollapsed);
+  // The Dashboard's sign-in rows link here for the re-authorize queue, which
+  // sits inside this section: show it even if the user keeps it collapsed.
+  const openSync = (useLocation().state as { openSync?: boolean } | null)?.openSync === true;
+  const [syncCollapsed, setSyncCollapsed] = useState(() => !openSync && loadSyncCollapsed());
   const [theme, setTheme] = useState<ThemeId>(getStoredTheme());
   const [demo, setDemo] = useState(isDemoMode());
   const [logStatus, setLogStatus] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
   const [checkingSde, setCheckingSde] = useState(false);
   // The re-authorize run: who is being asked for now, how far along it is, and
   // anything worth saying about the last sign-in.
@@ -243,15 +267,40 @@ export default function Settings() {
     }
   }
 
-  /** "Check for updates" — ignores the daily interval and asks GitHub now. */
+  // Download progress is pushed by the main process (the banner listens too);
+  // `setUpdate` is a useState setter, so this subscribes once per visit.
+  useEffect(() => mco.system.onUpdateProgress(setUpdate), [setUpdate]);
+
+  /**
+   * "Check for updates" — ignores the daily interval and asks GitHub now, and
+   * when the answer is a release this build can install, starts downloading it.
+   * Clicking it is the request to update; only the restart is left as its own
+   * click, because that closes MCO.
+   */
   async function checkForUpdate(): Promise<void> {
     setCheckingUpdate(true);
     try {
-      setUpdate(await mco.system.checkUpdate(true));
+      let next = await mco.system.checkUpdate(true);
+      if (next.state === 'update-available' && next.canInstall) {
+        next = await mco.system.downloadUpdate();
+      }
+      setUpdate(next);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setCheckingUpdate(false);
+    }
+  }
+
+  /** Quit and run the downloaded installer; MCO relaunches on the new version. */
+  async function installUpdate(): Promise<void> {
+    setInstallingUpdate(true);
+    try {
+      setUpdate(await mco.system.installUpdate());
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setInstallingUpdate(false);
     }
   }
 
@@ -905,11 +954,21 @@ export default function Settings() {
             type="button"
             className="ghost"
             onClick={() => void checkForUpdate()}
-            disabled={checkingUpdate}
+            // Not while a download is running or waiting: a fresh check would
+            // reset the updater under the download it is serving.
+            disabled={
+              checkingUpdate || update?.state === 'downloading' || update?.state === 'ready'
+            }
           >
             {checkingUpdate ? 'Checking…' : 'Check for updates'}
           </button>
-          {update && <UpdateSummary status={update} />}
+          {update && (
+            <UpdateSummary
+              status={update}
+              installing={installingUpdate}
+              onInstall={() => void installUpdate()}
+            />
+          )}
         </div>
         {/* Hidden where the build never checks on its own (one run from source,
             or MCO_UPDATE_CHECK=0): the summary above already says so, and a

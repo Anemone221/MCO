@@ -11,7 +11,7 @@ interface TagRow {
 export function listTags(): Tag[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT id, name, color FROM tags ORDER BY name')
+    .prepare('SELECT id, name, color FROM tags ORDER BY sort_order, name')
     .all() as TagRow[];
 
   const memberRows = db
@@ -26,12 +26,15 @@ export function listTags(): Tag[] {
   }
 
   const ruleRows = db
-    .prepare('SELECT tag_id, skill_type_id, min_level FROM tag_skill_rules ORDER BY tag_id')
-    .all() as Array<{ tag_id: number; skill_type_id: number; min_level: number }>;
+    .prepare(
+      `SELECT tag_id, skill_type_id, min_level, rule_group FROM tag_skill_rules
+       ORDER BY tag_id, rule_group, rowid`,
+    )
+    .all() as Array<{ tag_id: number; skill_type_id: number; min_level: number; rule_group: number }>;
   const rulesByTag = new Map<number, TagSkillRule[]>();
   for (const r of ruleRows) {
     const list = rulesByTag.get(r.tag_id) ?? [];
-    list.push({ skillTypeId: r.skill_type_id, minLevel: r.min_level });
+    list.push({ skillTypeId: r.skill_type_id, minLevel: r.min_level, group: r.rule_group });
     rulesByTag.set(r.tag_id, list);
   }
 
@@ -44,24 +47,24 @@ export function listTags(): Tag[] {
   }));
 }
 
-/** Tags (capabilities) one character holds, in name order. */
+/** Tags (capabilities) one character holds, in the user's order (most important first). */
 export function listTagsForCharacter(characterId: number): OrgRef[] {
   return getDb()
     .prepare(
       `SELECT t.id, t.name, t.color FROM tags t
        JOIN character_tags ct ON ct.tag_id = t.id
-       WHERE ct.character_id = ? ORDER BY t.name`,
+       WHERE ct.character_id = ? ORDER BY t.sort_order, t.name`,
     )
     .all(characterId) as TagRow[];
 }
 
-/** Tags per character, each list in name order, in one query (for the group page's member rows). */
+/** Tags per character, each list in the user's tag order, in one query (for the group page's member rows). */
 export function listTagsByCharacter(): Map<number, OrgRef[]> {
   const rows = getDb()
     .prepare(
       `SELECT ct.character_id, t.id, t.name, t.color FROM tags t
        JOIN character_tags ct ON ct.tag_id = t.id
-       ORDER BY ct.character_id, t.name`,
+       ORDER BY ct.character_id, t.sort_order, t.name`,
     )
     .all() as Array<TagRow & { character_id: number }>;
   const map = new Map<number, OrgRef[]>();
@@ -73,9 +76,35 @@ export function listTagsByCharacter(): Map<number, OrgRef[]> {
   return map;
 }
 
+/** A new tag goes to the end of the order (least important) until the user moves it. */
 export function createTag(name: string, color: string | null = null): Tag {
-  const info = getDb().prepare('INSERT INTO tags (name, color) VALUES (?, ?)').run(name, color);
+  const info = getDb()
+    .prepare(
+      `INSERT INTO tags (name, color, sort_order)
+       VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tags))`,
+    )
+    .run(name, color);
   return { id: Number(info.lastInsertRowid), name, color, characterIds: [], skillRules: [] };
+}
+
+/**
+ * Set the tag order, most important first. Ids that are not tags are ignored,
+ * and tags the list leaves out keep their relative order after the listed ones,
+ * so a stale renderer list can't scramble or drop anything.
+ */
+export function reorderTags(tagIds: number[]): void {
+  const db = getDb();
+  const current = (
+    db.prepare('SELECT id FROM tags ORDER BY sort_order, name').all() as Array<{ id: number }>
+  ).map((r) => r.id);
+  const known = new Set(current);
+  const listed = [...new Set(tagIds)].filter((id) => known.has(id));
+  const inList = new Set(listed);
+  const order = [...listed, ...current.filter((id) => !inList.has(id))];
+  const update = db.prepare('UPDATE tags SET sort_order = ? WHERE id = ?');
+  db.transaction(() => {
+    order.forEach((id, index) => update.run(index + 1, id));
+  })();
 }
 
 export function renameTag(id: number, name: string): void {
@@ -146,33 +175,48 @@ export function removeTagFromCharacter(tagId: number, characterId: number): void
  * apply them across the roster at once. Returns how many characters gained the
  * tag. Characters already tagged keep it whatever the new rules say: rules only
  * ever add.
+ *
+ * Rules sharing a `group` are alternatives; a rule without one is its own
+ * requirement. Groups are renumbered 1..n in order of first appearance, so the
+ * caller's numbers only have to be consistent within the call.
  */
 export function setTagSkillRules(tagId: number, rules: TagSkillRule[]): number {
   const db = getDb();
   const del = db.prepare('DELETE FROM tag_skill_rules WHERE tag_id = ?');
   const ins = db.prepare(
-    'INSERT OR REPLACE INTO tag_skill_rules (tag_id, skill_type_id, min_level) VALUES (?, ?, ?)',
+    `INSERT OR REPLACE INTO tag_skill_rules (tag_id, skill_type_id, min_level, rule_group)
+     VALUES (?, ?, ?, ?)`,
   );
   db.transaction(() => {
     del.run(tagId);
+    const groupIds = new Map<number, number>();
+    let next = 0;
     for (const r of rules) {
       if (!Number.isInteger(r.skillTypeId) || !Number.isInteger(r.minLevel) || r.minLevel < 1 || r.minLevel > 5) {
         throw new Error(`Invalid skill rule: skill ${r.skillTypeId} at level ${r.minLevel}`);
       }
-      ins.run(tagId, r.skillTypeId, r.minLevel);
+      let group: number;
+      if (r.group === undefined) {
+        group = ++next;
+      } else {
+        group = groupIds.get(r.group) ?? ++next;
+        groupIds.set(r.group, group);
+      }
+      ins.run(tagId, r.skillTypeId, r.minLevel, group);
     }
   })();
   return applyTagSkillRules();
 }
 
 /**
- * Tag every character that meets all of a tag's skill rules (trained level, the
- * same measure fit analysis uses), skipping characters the user untagged by
- * hand. Pass a character id to check just that one — the per-sync path — or
- * nothing for the whole roster. Returns how many tags were newly attached.
+ * Tag every character that meets a tag's skill rules (trained level, the same
+ * measure fit analysis uses), skipping characters the user untagged by hand.
+ * Pass a character id to check just that one — the per-sync path — or nothing
+ * for the whole roster. Returns how many tags were newly attached.
  *
- * One statement either way: a character matches a tag when the number of its
- * skills meeting that tag's rules equals the number of rules the tag has.
+ * One statement either way: a character matches a tag when the number of
+ * distinct rule groups it meets (any one skill of a group is enough) equals the
+ * number of groups the tag has.
  */
 export function applyTagSkillRules(characterId?: number): number {
   const filter = characterId === undefined ? '' : 'AND cs.character_id = @characterId';
@@ -188,7 +232,9 @@ export function applyTagSkillRules(characterId?: number): number {
          WHERE o.tag_id = r.tag_id AND o.character_id = cs.character_id
        ) ${filter}
        GROUP BY r.tag_id, cs.character_id
-       HAVING COUNT(*) = (SELECT COUNT(*) FROM tag_skill_rules r2 WHERE r2.tag_id = r.tag_id)`,
+       HAVING COUNT(DISTINCT r.rule_group) = (
+         SELECT COUNT(DISTINCT r2.rule_group) FROM tag_skill_rules r2 WHERE r2.tag_id = r.tag_id
+       )`,
     )
     .run(characterId === undefined ? {} : { characterId });
   return info.changes;

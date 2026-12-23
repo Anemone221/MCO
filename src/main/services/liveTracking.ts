@@ -1,3 +1,4 @@
+import type { OnlineCheckResult } from '@shared/types';
 import { SCOPE_READ_IMPLANTS, SCOPE_READ_ONLINE } from '../config';
 import { grantedScopesByCharacter } from '../auth/token-store';
 import { findCriticalMatch, implantSetKey } from '../clones/criticalImplants';
@@ -81,7 +82,7 @@ const exposures = new Map<number, ExposureState>();
  * is backing off or the hourly sweep is holding the request queue, and two
  * overlapping ticks would double every request for nothing.
  */
-let presenceInFlight = false;
+let presenceInFlight: Promise<void> | null = null;
 let activeInFlight = false;
 
 /** Tracked characters whose token can still be refreshed, with their names. */
@@ -90,14 +91,20 @@ function trackableCharacters(): Map<number, string> {
   return new Map(listCharacters().filter((c) => !invalid.has(c.id)).map((c) => [c.id, c.name]));
 }
 
-/** Poll `/online` for everyone; returns the characters whose status changed. */
-async function pollPresence(): Promise<number[]> {
+interface PresencePoll extends OnlineCheckResult {
+  /** Characters whose status differs from the stored one. */
+  changed: number[];
+}
+
+/** Poll `/online` for everyone, or only for the characters in `only`. */
+async function pollPresence(only?: ReadonlySet<number>): Promise<PresencePoll> {
   const previous = new Map(listCharacterOnline().map((o) => [o.characterId, o.online]));
   const scopes = grantedScopesByCharacter();
-  const ids = [...trackableCharacters().keys()].filter((id) =>
-    scopes.get(id)?.includes(SCOPE_READ_ONLINE),
+  const ids = [...trackableCharacters().keys()].filter(
+    (id) => (!only || only.has(id)) && scopes.get(id)?.includes(SCOPE_READ_ONLINE),
   );
   const changed: number[] = [];
+  let failed = 0;
 
   await Promise.all(
     ids.map(async (characterId) => {
@@ -113,11 +120,12 @@ async function pollPresence(): Promise<number[]> {
         // Logged off: the next login starts a fresh exposure history.
         if (!status.online) exposures.delete(characterId);
       } catch (err) {
+        failed += 1;
         console.warn(`[live] online check failed for character ${characterId}:`, err);
       }
     }),
   );
-  return changed;
+  return { checked: ids.length, failed, changed };
 }
 
 /** What one active tick needs from the database, read once for every online character. */
@@ -233,15 +241,33 @@ function warnIfCritical(
 async function runPresenceTick(): Promise<void> {
   if (presenceInFlight) return;
   if (connectivity.shouldSkip('presence polling')) return;
-  presenceInFlight = true;
-  try {
-    const changed = await pollPresence();
-    if (changed.length > 0) notifyCharactersChanged('presence', changed);
-  } catch (err) {
-    console.error('[live] presence tick failed:', err);
-  } finally {
-    presenceInFlight = false;
-  }
+  presenceInFlight = (async () => {
+    try {
+      const { changed } = await pollPresence();
+      if (changed.length > 0) notifyCharactersChanged('presence', changed);
+    } catch (err) {
+      console.error('[live] presence tick failed:', err);
+    } finally {
+      presenceInFlight = null;
+    }
+  })();
+  await presenceInFlight;
+}
+
+/**
+ * Check these characters' online status now, because the user asked — after
+ * launching a group's clients, to see which one did not make it in. Works with
+ * live tracking switched off, and ignores the connectivity gate like any other
+ * sync the user clicks. ESI's own 60 s cache still applies, so an answer can be
+ * up to a minute old.
+ */
+export async function checkOnlineNow(characterIds: number[]): Promise<OnlineCheckResult> {
+  // A background poll already under way is asking the same questions; once it
+  // is done, the ones it got answers to are served from esi_cache.
+  if (presenceInFlight) await presenceInFlight;
+  const { checked, failed, changed } = await pollPresence(new Set(characterIds));
+  if (changed.length > 0) notifyCharactersChanged('presence', changed);
+  return { checked, failed };
 }
 
 async function runActiveTick(getWindow: GetWindow): Promise<void> {

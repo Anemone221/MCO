@@ -21,6 +21,7 @@ import {
   removeTag,
   removeTagFromCharacter,
   removeTagFromCharacters,
+  reorderTags,
   setTagSkillRules,
 } from '@main/db/repositories/tags';
 import {
@@ -246,6 +247,25 @@ describe('repositories', () => {
       expect(listTags()[0]?.characterIds).toEqual([BOB]);
     });
 
+    it('keeps tags in the importance order the user set, new tags last', () => {
+      ensureCharacter(ALICE, 'Alice');
+      const fax = createTag('Fax');
+      const cyno = createTag('Cyno');
+      const boost = createTag('Boost');
+      // Created order, not name order: a new tag goes to the end.
+      expect(listTags().map((t) => t.name)).toEqual(['Fax', 'Cyno', 'Boost']);
+
+      addTagToCharacters(fax.id, [ALICE]);
+      addTagToCharacters(boost.id, [ALICE]);
+      reorderTags([boost.id, cyno.id, fax.id]);
+      expect(listTags().map((t) => t.name)).toEqual(['Boost', 'Cyno', 'Fax']);
+      expect(listTagsForCharacter(ALICE).map((t) => t.name)).toEqual(['Boost', 'Fax']);
+
+      // A partial or stale list moves what it names and keeps the rest after it.
+      reorderTags([fax.id, 99999, fax.id]);
+      expect(listTags().map((t) => t.name)).toEqual(['Fax', 'Boost', 'Cyno']);
+    });
+
     it('detaches a tag from many characters at once', () => {
       ensureCharacter(ALICE, 'Alice');
       ensureCharacter(BOB, 'Bob');
@@ -318,6 +338,43 @@ describe('repositories', () => {
       // Turning rules off keeps the tags already handed out.
       expect(setTagSkillRules(tag.id, [])).toBe(0);
       expect(listTags()[0]).toMatchObject({ characterIds: [ALICE], skillRules: [] });
+    });
+
+    it('meets a rule group with any one of its skills, and still needs every group', () => {
+      const AMARR_TITAN = 3347;
+      const CALDARI_TITAN = 3346;
+      const JUMP_DRIVE = 3456;
+      const skill = (skillTypeId: number, level: number) => ({
+        skillTypeId,
+        sp: 0,
+        trainedLevel: level,
+        activeLevel: level,
+      });
+      ensureCharacter(ALICE, 'Alice');
+      ensureCharacter(BOB, 'Bob');
+      replaceSkills(ALICE, [skill(CALDARI_TITAN, 1), skill(JUMP_DRIVE, 5)]);
+      // Both Titan skills meet the one group once; Jump Drive Operation is missing.
+      replaceSkills(BOB, [skill(AMARR_TITAN, 5), skill(CALDARI_TITAN, 5)]);
+      const tag = createTag('Titan pilot');
+
+      expect(
+        setTagSkillRules(tag.id, [
+          { skillTypeId: AMARR_TITAN, minLevel: 1, group: 9 },
+          { skillTypeId: CALDARI_TITAN, minLevel: 1, group: 9 },
+          { skillTypeId: JUMP_DRIVE, minLevel: 5 },
+        ]),
+      ).toBe(1);
+      expect(listTags()[0]).toMatchObject({
+        characterIds: [ALICE],
+        skillRules: [
+          { skillTypeId: AMARR_TITAN, minLevel: 1, group: 1 },
+          { skillTypeId: CALDARI_TITAN, minLevel: 1, group: 1 },
+          { skillTypeId: JUMP_DRIVE, minLevel: 5, group: 2 },
+        ],
+      });
+
+      replaceSkills(BOB, [skill(AMARR_TITAN, 5), skill(CALDARI_TITAN, 5), skill(JUMP_DRIVE, 5)]);
+      expect(applyTagSkillRules(BOB)).toBe(1);
     });
 
     it('rejects a rule level outside I..V', () => {

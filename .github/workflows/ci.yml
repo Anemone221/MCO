@@ -43,11 +43,11 @@ jobs:
 
       - name: E2E tests (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a npx playwright test
+        run: xvfb-run -a npx playwright test --config tests/playwright.config.ts
 
       - name: E2E tests (Windows / macOS)
         if: runner.os != 'Linux'
-        run: npx playwright test
+        run: npx playwright test --config tests/playwright.config.ts
 
   # Exercises electron-builder on every push, on the two platforms that ship
   # builds: the NSIS installer and the DMG. Linux's AppImage is configured but

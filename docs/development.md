@@ -109,7 +109,7 @@ Four layers, deliberately:
     it for Electron's ABI, so plain Node cannot load it. `scripts/test-db.mjs` starts
     vitest with the Electron binary in `ELECTRON_RUN_AS_NODE` mode instead: no second
     build, no rebuild step, and the suite exercises the binary the app ships. Config:
-    `vitest.db.config.ts`. Extra arguments pass through
+    `tests/vitest.db.config.ts`. Extra arguments pass through
     (`npm run test:db -- tests/db/login.test.ts`).
   - **`tests/db/support/electron.ts`** is aliased in for the `electron` module: a
     profile folder, reversible "encryption" for `safeStorage`, a `shell.openExternal`
@@ -142,7 +142,7 @@ Four layers, deliberately:
   (`out/main/index.js`) via Playwright's `_electron` against a throwaway temp
   `userData` dir per test, so tests are hermetic and don't touch your real profile.
   Covers: launch/empty states, account/group/tag persistence across restarts, fit and
-  plan import, page navigation, notification bell. Config: `playwright.config.ts`
+  plan import, page navigation, notification bell. Config: `tests/playwright.config.ts`
   (sequential, 1 worker — Electron apps don't parallelize well).
 - **Packaged smoke (Playwright, `tests/packaged/smoke.spec.ts`)** — runs against the
   output of `npm run dist:dir` rather than `out/`, because electron-builder exiting 0
@@ -150,7 +150,7 @@ Four layers, deliberately:
   better-sqlite3's `.node` and `resources/*.png` are unpacked beside it) and then boots
   the real `MCO.exe` against a temp profile — a bad `files` glob or an `asarUnpack`
   regression produces a "successful" build that never renders. Own config
-  (`playwright.packaged.config.ts`, longer timeouts) so `test:e2e` never needs a package.
+  (`tests/playwright.packaged.config.ts`, longer timeouts) so `test:e2e` never needs a package.
 
 When adding logic, keep the testable core pure and put the I/O at the edges — follow the
 existing pattern (e.g. `notifications/queueDrain.ts` pure, `notificationService.ts` does
@@ -262,8 +262,12 @@ asked. Note that a dev build reads `unavailable` and shows neither prompt nor to
 `MCO_UPDATE_CHECK=1` is how you exercise them.
 
 An `off` profile is not cut off from updates: Settings → "Check for updates" still asks
-GitHub and still answers, with the release link. What `off` buys is that MCO never brings
-it up on its own.
+GitHub and still answers. In a build that can install in place, a check that finds a
+release also starts downloading it — clicking the button is the request to update — and
+the line beside it follows the download to a "Restart to install" button. It can't hand
+that off to the banner, which stays hidden for an `off` profile or a dismissed version.
+Elsewhere (macOS, a dev build) it answers with the release link. What `off` buys is that
+MCO never brings it up on its own.
 
 Two check paths, one shape. A packaged build asks the updater, so what it learns about is
 by definition something it can install; anything else falls back to GitHub's
@@ -359,7 +363,7 @@ CI (GitHub-hosted Windows runners) is unaffected — those images allow symlink 
 
 ### App icons
 
-The app icon derives from `Clonebay_1024.png` (repo root, the 1024×1024 master; the
+The app icon derives from `build/icon-source/Clonebay_1024.png` (the 1024×1024 master; the
 smaller `Clonebay_256/128.png` and the original 64px `Clonebay.png` are kept as
 convenience copies).
 
@@ -392,11 +396,11 @@ copy the master to `build/icon.png` + a 256 to `resources/icon.png`, downscale t
 pair, then rebuild the `.ico` by downscaling the master to each size. With ImageMagick:
 
 ```
-cp Clonebay_1024.png build/icon.png
-magick Clonebay_1024.png -resize 256x256 resources/icon.png
-magick Clonebay_1024.png -resize 32x32 resources/tray.png
-magick Clonebay_1024.png -resize 64x64 'resources/tray@2x.png'
-magick Clonebay_1024.png -define icon:auto-resize=256,128,64,48,32,24,16 build/icon.ico
+cp build/icon-source/Clonebay_1024.png build/icon.png
+magick build/icon-source/Clonebay_1024.png -resize 256x256 resources/icon.png
+magick build/icon-source/Clonebay_1024.png -resize 32x32 resources/tray.png
+magick build/icon-source/Clonebay_1024.png -resize 64x64 'resources/tray@2x.png'
+magick build/icon-source/Clonebay_1024.png -define icon:auto-resize=256,128,64,48,32,24,16 build/icon.ico
 ```
 
 ## Conventions

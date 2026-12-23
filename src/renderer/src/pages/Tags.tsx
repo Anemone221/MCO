@@ -2,13 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import type { RosterEntry, Tag, TagSkillRule } from '@shared/types';
 import { romanLevel } from '../lib/format';
 import { errorMessage, mco } from '../lib/ipc';
+import {
+  addSkillsToGroups,
+  describeRuleGroups,
+  flattenGroups,
+  groupRules,
+  sameRuleGroups,
+  skillFamilies,
+  type RuleGroup,
+  type SkillOption,
+} from '../lib/tagRules';
 import { useMcoData } from '../lib/useMcoData';
-
-/** A trainable skill as the rule editor offers it. */
-interface SkillOption {
-  skillTypeId: number;
-  name: string;
-}
 
 const LEVELS = [1, 2, 3, 4, 5];
 
@@ -16,27 +20,20 @@ function skillLabel(skillTypeId: number, skillNames: Map<number, string>): strin
   return skillNames.get(skillTypeId) ?? `Skill ${skillTypeId}`;
 }
 
-/** "Cynosural Field Theory V, Recon Ships IV" — a tag's rules on one line. */
+/** "Cynosural Field Theory V, (Amarr Titan or Caldari Titan) V" — a tag's rules on one line. */
 function describeRules(rules: TagSkillRule[], skillNames: Map<number, string>): string {
-  return rules
-    .map((r) => `${skillLabel(r.skillTypeId, skillNames)} ${romanLevel(r.minLevel)}`)
-    .join(', ');
-}
-
-/** Same rules, ignoring order — drives the editor's "nothing to save" state. */
-function sameRules(a: TagSkillRule[], b: TagSkillRule[]): boolean {
-  if (a.length !== b.length) return false;
-  const levels = new Map(a.map((r) => [r.skillTypeId, r.minLevel]));
-  return b.every((r) => levels.get(r.skillTypeId) === r.minLevel);
+  return describeRuleGroups(groupRules(rules), (id) => skillLabel(id, skillNames), romanLevel);
 }
 
 /**
- * Dialog for the skills that hand a tag out automatically. Every rule must be
- * met (trained level), and saving applies them to the whole roster at once;
- * after that they are re-checked whenever a character syncs. A dialog rather
- * than inline on the card so the tag grid keeps one row height however many
- * skills a tag has. It stays open after saving to report how many characters
- * the rules tagged.
+ * Dialog for the skills that hand a tag out automatically. Each row is one
+ * requirement and every row must be met (trained level); a row with
+ * alternatives ("or") is met by any one of them — how "Titan V, any race" is
+ * expressed. Saving applies the rules to the whole roster at once; after that
+ * they are re-checked whenever a character syncs. A dialog rather than inline
+ * on the card so the tag grid keeps one row height however many skills a tag
+ * has. It stays open after saving to report how many characters the rules
+ * tagged.
  */
 function TagRuleEditor({
   tag,
@@ -54,11 +51,14 @@ function TagRuleEditor({
   onSave: (rules: TagSkillRule[]) => Promise<number | null>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<TagSkillRule[]>(tag.skillRules);
+  const saved = useMemo(() => groupRules(tag.skillRules), [tag.skillRules]);
+  const [draft, setDraft] = useState<RuleGroup[]>(saved);
   const [skillText, setSkillText] = useState('');
   const [level, setLevel] = useState(5);
+  /** Row the next pick joins as an alternative ("or"); null adds a new row. */
+  const [target, setTarget] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const dirty = !sameRules(draft, tag.skillRules);
+  const dirty = !sameRuleGroups(draft, saved);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -72,7 +72,7 @@ function TagRuleEditor({
   useEffect(() => setNote(null), [draft]);
 
   function save(): void {
-    const rules = draft;
+    const rules = flattenGroups(draft);
     void onSave(rules).then((added) => {
       setNote(
         added === null
@@ -84,20 +84,34 @@ function TagRuleEditor({
     });
   }
 
-  const byName = useMemo(
-    () => new Map(skills.map((s) => [s.name.toLowerCase(), s.skillTypeId])),
-    [skills],
-  );
+  // "Titan (any race)" picks every racial Titan skill as one requirement.
+  const families = useMemo(() => skillFamilies(skills), [skills]);
+  const byName = useMemo(() => {
+    const map = new Map<string, number[]>();
+    for (const f of families) map.set(f.label.toLowerCase(), f.skillTypeIds);
+    for (const s of skills) map.set(s.name.toLowerCase(), [s.skillTypeId]);
+    return map;
+  }, [skills, families]);
   const listId = `tag-rule-skills-${tag.id}`;
-  const pickedId = byName.get(skillText.trim().toLowerCase());
+  const pickedIds = byName.get(skillText.trim().toLowerCase());
 
   function addRule(): void {
-    if (pickedId === undefined) return;
-    setDraft((prev) => [
-      ...prev.filter((r) => r.skillTypeId !== pickedId),
-      { skillTypeId: pickedId, minLevel: level },
-    ]);
+    if (pickedIds === undefined) return;
+    const result = addSkillsToGroups(draft, pickedIds, level, target);
+    setDraft(result.groups);
+    setTarget(result.target);
     setSkillText('');
+  }
+
+  function updateGroup(index: number, change: (g: RuleGroup) => RuleGroup | null): void {
+    const changed = change(draft[index]!);
+    if (changed && changed.skillTypeIds.length > 0) {
+      setDraft(draft.map((g, i) => (i === index ? changed : g)));
+      return;
+    }
+    // The row is gone: later rows shift up, and the "or" target follows its row.
+    setDraft(draft.filter((_, i) => i !== index));
+    setTarget(target === null || target === index ? null : target > index ? target - 1 : target);
   }
 
   return (
@@ -121,25 +135,63 @@ function TagRuleEditor({
           </button>
         </div>
         <p className="muted">
-          Characters with <em>all</em> of these skills at (at least) the level shown get this tag:
-          now, and after every sync from then on, new characters included. Rules only add the tag;
-          untick a character by hand and it stays off.
+          Characters meeting <em>every</em> row (skill at, at least, the level shown) get this tag:
+          now, and after every sync from then on, new characters included. A row with alternatives
+          is met by <em>any one</em> of them — pick an "(any race)" entry such as "Titan (any
+          race)", or use a row's "or…" to add your own. Rules only add the tag; untick a character
+          by hand and it stays off.
         </p>
         {draft.length === 0 ? (
           <p className="muted">No rules. This tag is assigned by hand only.</p>
         ) : (
           <ul className="tag-rules__list modal__body">
-            {draft.map((rule) => (
-              <li key={rule.skillTypeId}>
-                <span>{skillLabel(rule.skillTypeId, skillNames)}</span>
+            {draft.map((group, index) => (
+              <li
+                key={group.skillTypeIds.join(',')}
+                className={target === index ? 'tag-rules__target' : undefined}
+                data-testid={`tag-rule-row-${tag.id}-${index}`}
+              >
+                <span className="tag-rules__alts">
+                  {group.skillTypeIds.map((id, i) => (
+                    <span key={id} className="tag-rules__alt">
+                      {i > 0 && <span className="muted tag-rules__or">or</span>}
+                      {skillLabel(id, skillNames)}
+                      {group.skillTypeIds.length > 1 && (
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy}
+                          onClick={() =>
+                            updateGroup(index, (g) => ({
+                              ...g,
+                              skillTypeIds: g.skillTypeIds.filter((s) => s !== id),
+                            }))
+                          }
+                          aria-label={`Remove ${skillLabel(id, skillNames)} from this row`}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </span>
+                <button
+                  type="button"
+                  className="ghost btn-sm"
+                  disabled={busy}
+                  aria-pressed={target === index}
+                  onClick={() => setTarget(target === index ? null : index)}
+                  title="Add an alternative skill that also meets this row"
+                  data-testid={`tag-rule-or-${tag.id}-${index}`}
+                >
+                  or…
+                </button>
                 <select
-                  value={rule.minLevel}
+                  value={group.minLevel}
                   disabled={busy}
                   onChange={(e) => {
                     const minLevel = Number(e.target.value);
-                    setDraft((prev) =>
-                      prev.map((r) => (r.skillTypeId === rule.skillTypeId ? { ...r, minLevel } : r)),
-                    );
+                    updateGroup(index, (g) => ({ ...g, minLevel }));
                   }}
                   aria-label="Minimum level"
                 >
@@ -153,7 +205,7 @@ function TagRuleEditor({
                   type="button"
                   className="ghost btn-sm"
                   disabled={busy}
-                  onClick={() => setDraft((prev) => prev.filter((r) => r !== rule))}
+                  onClick={() => updateGroup(index, () => null)}
                   aria-label="Remove rule"
                 >
                   ×
@@ -167,7 +219,11 @@ function TagRuleEditor({
             list={listId}
             value={skillText}
             placeholder={
-              skills.length > 0 ? 'Skill (e.g. Cynosural Field Theory)' : 'Import the SDE to pick skills'
+              skills.length === 0
+                ? 'Import the SDE to pick skills'
+                : target === null
+                  ? 'Skill (e.g. Cynosural Field Theory, Titan (any race))'
+                  : 'Alternative skill for the highlighted row'
             }
             disabled={busy || skills.length === 0}
             onChange={(e) => setSkillText(e.target.value)}
@@ -177,31 +233,41 @@ function TagRuleEditor({
             data-testid={`tag-rule-skill-${tag.id}`}
           />
           <datalist id={listId}>
+            {families.map((f) => (
+              <option key={f.label} value={f.label} />
+            ))}
             {skills.map((s) => (
               <option key={s.skillTypeId} value={s.name} />
             ))}
           </datalist>
-          <select
-            value={level}
-            disabled={busy}
-            onChange={(e) => setLevel(Number(e.target.value))}
-            aria-label="Level for new rule"
-          >
-            {LEVELS.map((l) => (
-              <option key={l} value={l}>
-                {romanLevel(l)}
-              </option>
-            ))}
-          </select>
+          {target === null && (
+            <select
+              value={level}
+              disabled={busy}
+              onChange={(e) => setLevel(Number(e.target.value))}
+              aria-label="Level for new rule"
+            >
+              {LEVELS.map((l) => (
+                <option key={l} value={l}>
+                  {romanLevel(l)}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             className="ghost btn-sm"
-            disabled={busy || pickedId === undefined}
+            disabled={busy || pickedIds === undefined}
             onClick={addRule}
             data-testid={`tag-rule-add-${tag.id}`}
           >
-            Add skill
+            {target === null ? 'Add skill' : 'Add as alternative'}
           </button>
+          {target !== null && (
+            <button type="button" className="ghost btn-sm" onClick={() => setTarget(null)}>
+              New row instead
+            </button>
+          )}
         </div>
         <div className="toolbar__actions">
           <button
@@ -238,8 +304,16 @@ function TagCard({
   onRemove,
   onToggleMember,
   onSaveRules,
+  rank,
+  total,
+  onMove,
 }: {
   tag: Tag;
+  /** 1-based position in the importance order. */
+  rank: number;
+  total: number;
+  /** Move one place: -1 up (more important), +1 down. */
+  onMove: (delta: -1 | 1) => void;
   roster: RosterEntry[];
   skills: SkillOption[];
   skillNames: Map<number, string>;
@@ -278,6 +352,31 @@ function TagCard({
   return (
     <div className="card" data-testid={`tag-row-${tag.id}`}>
       <div className="toolbar">
+        <span className="tag-order" title="Importance: lists and character chips show tags in this order">
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy || rank === 1}
+            onClick={() => onMove(-1)}
+            aria-label={`Move ${tag.name} up`}
+            data-testid={`tag-move-up-${tag.id}`}
+          >
+            ↑
+          </button>
+          <span className="tag-order__rank" data-testid={`tag-rank-${tag.id}`}>
+            {rank}
+          </span>
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy || rank === total}
+            onClick={() => onMove(1)}
+            aria-label={`Move ${tag.name} down`}
+            data-testid={`tag-move-down-${tag.id}`}
+          >
+            ↓
+          </button>
+        </span>
         <input
           type="color"
           className="color-swatch"
@@ -455,6 +554,15 @@ export default function Tags() {
     return added;
   }
 
+  /** Swap a tag with its neighbour in the importance order. */
+  function moveTag(index: number, delta: -1 | 1): void {
+    const other = index + delta;
+    if (other < 0 || other >= tags.length) return;
+    const ids = tags.map((t) => t.id);
+    [ids[index], ids[other]] = [ids[other]!, ids[index]!];
+    void run(() => mco.tags.reorder(ids));
+  }
+
   function toggleMember(tagId: number, characterId: number, member: boolean): void {
     void run(() =>
       member
@@ -506,10 +614,13 @@ export default function Tags() {
         </div>
       ) : (
         <div className="detail-grid" data-testid="tags-list">
-          {tags.map((tag) => (
+          {tags.map((tag, index) => (
             <TagCard
               key={tag.id}
               tag={tag}
+              rank={index + 1}
+              total={tags.length}
+              onMove={(delta) => moveTag(index, delta)}
               roster={roster}
               skills={skills}
               skillNames={skillNames}

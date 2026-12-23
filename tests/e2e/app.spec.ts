@@ -487,7 +487,7 @@ test('opens on the Dashboard by default, with Roster moved to its own nav entry'
   // every other board page, so this stays consistent with a bare profile.
   await expect(window.locator('h2')).toContainText('Dashboard');
   await expect(window.getByTestId('dashboard-tiles')).toBeVisible();
-  await expect(window.getByTestId('tile-characters-registered')).toContainText('0');
+  await expect(window.getByTestId('tile-characters-training')).toContainText('0 / 0');
   // With no characters the SP packed-circles chart is replaced by the empty
   // state (and amCharts never initializes on an empty profile).
   await expect(window.locator('.empty-state h3')).toHaveText('No characters yet');
@@ -888,6 +888,58 @@ test('a waiting sign-in can be cancelled, and "Add several" runs until Done', as
   await app.close();
 });
 
+test('the Dashboard sums up a large fleet: what needs doing, and what is coming up', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
+  const first = await launchApp(userDataDir);
+  await first.firstWindow();
+  await first.close();
+  // 93 characters, one skill each: ten finish within the next day (so nothing
+  // is queued behind them), the rest in 20 days. No tokens, so every one of
+  // them also lacks its scopes.
+  seedDatabase(
+    userDataDir,
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 93)
+       INSERT INTO characters (id, name) SELECT 90000000 + i, printf('Pilot %02d', i) FROM n;
+     INSERT INTO skill_queue (character_id, position, skill_type_id, finish_level, start_date, finish_date)
+       SELECT id, 0, 3300, 5, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day'),
+         strftime('%Y-%m-%dT%H:%M:%SZ', 'now',
+           CASE WHEN id <= 90000010 THEN '+' || (id - 90000000) || ' hours' ELSE '+20 days' END)
+       FROM characters;
+     INSERT INTO character_wallet_history (character_id, day, balance)
+       SELECT id, date('now', '-1 day'), 1000000 FROM characters
+       UNION ALL SELECT id, date('now'), 3000000 FROM characters;`,
+  );
+
+  const app = await launchApp(userDataDir);
+  const window = await app.firstWindow();
+  await window.evaluate(() => localStorage.setItem('mco-settings-sync-collapsed', '1'));
+
+  await expect(window.getByTestId('tile-characters-training')).toContainText('93 / 93');
+
+  const queues = window.getByTestId('needs-you-queue-drain');
+  await expect(queues).toContainText('10 skill queues about to run dry');
+  await expect(queues).toContainText('Pilot 01, Pilot 02, Pilot 03 +7');
+  await queues.getByRole('button').click();
+  await expect(queues.getByRole('link', { name: 'Pilot 10' })).toBeVisible();
+
+  const lane = window.getByTestId('timeline-lane-queue');
+  await expect(lane).toContainText('93 training · 10 end in 7 days');
+  await expect(lane.getByRole('link')).toHaveCount(3);
+  await lane.getByRole('button', { name: /\+7 more/ }).click();
+  await expect(lane.getByRole('link')).toHaveCount(10);
+  await window.getByTestId('timeline-view-month').click();
+  await expect(lane).toContainText('93 end in 30 days');
+
+  await expect(window.getByTestId('wallet-trend')).toContainText('279.0M ISK');
+  await expect(window.getByTestId('wallet-trend')).toContainText('+186.0M today');
+
+  // The sign-in row opens the section the re-authorize queue is in.
+  await window.getByTestId('needs-you-scope-missing').getByRole('button', { name: 'Sign in' }).click();
+  await expect(window.getByTestId('reauth-panel')).toBeVisible();
+
+  await app.close();
+});
+
 test('the re-authorize queue steps through characters that need a new sign-in', async () => {
   const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
 
@@ -991,6 +1043,178 @@ test('roster rows can be selected and changed in bulk', async () => {
 
   await window.getByTestId('bulk-clear').click();
   await expect(window.getByTestId('bulk-bar')).toHaveCount(0);
+
+  await app.close();
+});
+
+test('the skill calendar shows counts per day and lists only the opened day', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
+
+  const first = await launchApp(userDataDir);
+  await first.firstWindow();
+  await first.close();
+  // 90 characters with two skills each finishing at noon tomorrow.
+  const now = new Date();
+  const noon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12);
+  const finish = `${noon.toISOString().slice(0, 19)}Z`;
+  seedDatabase(
+    userDataDir,
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 90)
+       INSERT INTO characters (id, name) SELECT 90000000 + i, 'Pilot ' || i FROM n;
+     INSERT INTO skill_queue (character_id, position, skill_type_id, finish_level, finish_date)
+       SELECT c.id, p.column1, 3300, 4 + p.column1, '${finish}'
+       FROM characters c, (VALUES (0), (1)) p;`,
+  );
+
+  const app = await launchApp(userDataDir);
+  const window = await app.firstWindow();
+  const calendar = window.getByTestId('skill-calendar');
+  await expect(calendar).toContainText('No more skills finish today.');
+
+  // Weeks run Monday to Sunday, so on a Sunday tomorrow is a step ahead.
+  if (now.getDay() === 0) await calendar.getByLabel('Next period').click();
+  const day = [
+    noon.getFullYear(),
+    String(noon.getMonth() + 1).padStart(2, '0'),
+    String(noon.getDate()).padStart(2, '0'),
+  ].join('-');
+  const cell = window.getByTestId(`skill-calendar-day-${day}`);
+  await expect(cell).toContainText('180 skills');
+  await expect(cell).toContainText('90 characters');
+
+  // The list arrives 100 rows at a time.
+  await cell.click();
+  const rows = window.getByTestId('skill-calendar-list').locator('tbody tr');
+  await expect(rows).toHaveCount(100);
+  await calendar.getByRole('button', { name: 'Show more (80 left)' }).click();
+  await expect(rows).toHaveCount(180);
+
+  // Clicking the open day again, or Hide, leaves just the grid.
+  await cell.click();
+  await expect(rows).toHaveCount(0);
+  await expect(cell).toHaveAttribute('aria-pressed', 'false');
+  await cell.click();
+  await expect(rows).toHaveCount(100);
+  await window.getByTestId('skill-calendar-hide').click();
+  await expect(rows).toHaveCount(0);
+  await expect(cell).toContainText('180 skills');
+
+  // "Today" returns to today; the chosen view survives leaving the page.
+  await window.getByTestId('skill-calendar-view-day').click();
+  await expect(calendar).toContainText('No more skills finish today.');
+  await window.getByRole('link', { name: 'Roster' }).click();
+  await window.getByRole('link', { name: 'Dashboard' }).click();
+  await expect(window.getByTestId('skill-calendar-view-day')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  await app.close();
+});
+
+test('the group page shows which member did not log in', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
+  const first = await launchApp(userDataDir);
+  await first.firstWindow();
+  await first.close();
+  // One online, one offline, and one whose token cannot read online status —
+  // its stored "online" is stale and must not be shown as current.
+  seedDatabase(
+    userDataDir,
+    `INSERT INTO characters (id, name) VALUES
+       (90000001, 'Online Alice'), (90000002, 'Offline Bob'), (90000003, 'Unknown Carol');
+     INSERT INTO tokens (character_id, refresh_token_encrypted, scopes) VALUES
+       (90000001, X'00', 'esi-location.read_online.v1'),
+       (90000002, X'00', 'esi-location.read_online.v1'),
+       (90000003, X'00', 'esi-skills.read_skills.v1');
+     INSERT INTO character_online (character_id, online) VALUES
+       (90000001, 1), (90000002, 0), (90000003, 1);
+     INSERT INTO character_groups (id, name) VALUES (1, 'Fleet');
+     INSERT INTO character_group_members (group_id, character_id) VALUES
+       (1, 90000001), (1, 90000002), (1, 90000003);`,
+  );
+
+  const app = await launchApp(userDataDir);
+  await isolateSignIn(app);
+  const window = await app.firstWindow();
+
+  await window.getByRole('link', { name: 'Roster' }).click();
+  const state = (testId: string) => window.getByTestId(testId).locator('[data-online]');
+  await expect(state('roster-row-90000001')).toHaveAttribute('data-online', 'online');
+  await expect(state('roster-row-90000002')).toHaveAttribute('data-online', 'offline');
+  await expect(state('roster-row-90000003')).toHaveAttribute('data-online', 'unknown');
+  await expect(window.getByTestId('roster-online-count')).toHaveText('1 online');
+  await window.getByTestId('roster-online-filter').selectOption('offline');
+  await expect(window.locator('[data-testid^="roster-row-"]')).toHaveCount(1);
+  await expect(window.getByTestId('roster-row-90000002')).toBeVisible();
+
+  await window.getByRole('link', { name: 'Groups' }).click();
+  await window.getByTestId('open-group-1').click();
+  await expect(window.getByTestId('group-online-count')).toHaveText('1 / 3 online · 1 unknown');
+  await window.getByTestId('group-not-online').check();
+  await expect(window.getByTestId('member-card-90000001')).toHaveCount(0);
+  await expect(window.getByTestId('member-card-90000002')).toBeVisible();
+  await expect(window.getByTestId('member-card-90000003')).toBeVisible();
+
+  // No network in tests: the check says it failed instead of passing old
+  // statuses off as fresh ones.
+  await window.getByTestId('group-check-online').click();
+  await expect(window.getByTestId('group-detail-error')).toContainText(
+    'could not be checked for 2 character(s)',
+  );
+
+  await app.close();
+});
+
+test('a group page leads to a comparison of its members\' skills', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
+  const first = await launchApp(userDataDir);
+  await first.firstWindow();
+  await first.close();
+  // Gunnery differs; Hull Upgrades is IV for both, but Bob is part way to V.
+  seedDatabase(
+    userDataDir,
+    `INSERT INTO characters (id, name) VALUES
+       (90000001, 'Alice'), (90000002, 'Bob'), (90000003, 'Unsynced Carol');
+     INSERT INTO character_groups (id, name) VALUES (1, 'Fleet');
+     INSERT INTO character_group_members (group_id, character_id) VALUES
+       (1, 90000001), (1, 90000002), (1, 90000003);
+     INSERT INTO sde_categories (id, name, published) VALUES (16, 'Skill', 1);
+     INSERT INTO sde_groups (id, name, published, category_id) VALUES
+       (255, 'Gunnery', 1, 16), (1210, 'Armor', 1, 16);
+     INSERT INTO sde_types (id, name, published, group_id) VALUES
+       (3300, 'Gunnery', 1, 255), (3394, 'Hull Upgrades', 1, 1210);
+     INSERT INTO sde_skill_ranks (skill_type_id, rank) VALUES (3300, 1), (3394, 1);
+     INSERT INTO character_skills (character_id, skill_type_id, sp, trained_level, active_level) VALUES
+       (90000001, 3300, 256000, 5, 5), (90000002, 3300, 8000, 3, 3),
+       (90000001, 3394, 45255, 4, 4), (90000002, 3394, 150628, 4, 4);`,
+  );
+
+  const app = await launchApp(userDataDir);
+  await isolateSignIn(app);
+  const window = await app.firstWindow();
+  await window.getByRole('link', { name: 'Groups' }).click();
+  await window.getByTestId('open-group-1').click();
+  await window.getByTestId('group-compare-skills').click();
+
+  const gunnery = window.getByTestId('group-skill-row-3300');
+  const hulls = window.getByTestId('group-skill-row-3394');
+  await expect(gunnery).toBeVisible();
+  await expect(hulls).toHaveCount(0);
+  await expect(gunnery.locator('.skill-matrix__cell--behind')).toHaveText('III');
+  await expect(window.getByTestId('group-skills-no-data')).toContainText('Unsynced Carol');
+
+  // Partial training shows either way, but only counts as a difference when asked.
+  await window.getByTestId('group-skills-view-all').click();
+  await expect(hulls).toContainText('IV +50%');
+  await window.getByTestId('group-skills-view-differences').click();
+  await window.getByTestId('group-skills-partial').check();
+  await expect(hulls).toBeVisible();
+
+  // Against Bob, Alice is ahead on Gunnery rather than Bob behind.
+  await window.getByTestId('group-skills-reference').selectOption('90000002');
+  await expect(gunnery.locator('.skill-matrix__cell--ahead')).toHaveText('V');
+  await expect(gunnery.locator('.skill-matrix__cell--behind')).toHaveCount(0);
 
   await app.close();
 });

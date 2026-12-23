@@ -11,20 +11,53 @@ them in `src/main/services/`.
 
 ## Dashboard (`/`, `pages/Dashboard.tsx`)
 
-The landing page: a tile row of army-wide stats plus a packed-circles chart of
-every character sized by SP, assembled by `buildDashboardSummary()`
-(`services/dashboardService.ts`).
+The landing page: a tile row of army-wide stats, what needs the user, what is coming
+up, and a packed-circles chart of every character sized by SP. The tiles and the chart
+come from `buildDashboardSummary()` (`services/dashboardService.ts`); every other card
+loads on its own channel and reads stored data only, with no ESI calls.
 
 - **Tiles**: ESI Status (Tranquility online/offline + player count from the public
   `/status/` endpoint, alongside MCO's own ESI-call health read straight off
   `esi/rate-limiter.ts`'s backoff state); Characters online (scope-gated,
-  `esi-location.read_online.v1` — see below); Characters registered; Total SP;
+  `esi-location.read_online.v1` — see below); Characters training; Total SP;
   Income this month — everything earned: NPC bounty prizes + ESS reserve payouts,
   mission/incursion rewards, and CONCORD reward payouts, kept as separate
   sub-totals so the combined tile can still show the breakdown. Donations are *not*
   income (ISK handed over is a transfer, and it has its own Wallet card). The by-day
   chart and every other wallet category live on the **Wallet** page.
   Headline numbers count up (`lib/useCountUp.ts`) and tiles stagger in on load.
+- **Needs you** (`components/NeedsYouCard.tsx`, `services/attentionService.ts`): one row
+  per *kind* of problem, worst first, however many characters have it: dens reinforced,
+  disabled, at high anarchy or with an operation waiting; expired logins and missing
+  scopes; queues about to run dry; Omega accounts training nobody. A row opens to its
+  names and links to the page that fixes it. The last row is characters with unread mail:
+  the count ESI reports, corp and alliance mail included, as of each one's last sync.
+  Unlike the bell this is state, not events:
+  nothing is dismissed, and a row goes when its cause does. The rules are the ones the
+  notifications, the Mercenary Dens page and the re-authorize queue already use
+  (`services/fleetCandidates.ts`, `denAttention`, `shared/reauthQueue.ts`), so they agree.
+  Idle characters are not listed, and neither are ESI Bridge characters' scopes.
+- **Wallet ISK** (`components/WalletTrendCard.tsx`, `wallet/balanceTrend.ts`): the summed
+  balance by UTC day, up to 90 days, from `character_wallet_history`. Days without a sync
+  keep the last known balance. The change figures compare only characters that had a
+  balance on both days, so adding one is not income. Wallets only, not net worth.
+- **Coming up** (`components/FleetTimeline.tsx`, `services/timelineService.ts`): running
+  timers in four lanes (skill queues, jump fatigue, clone jumps, Mercenary Dens) with a
+  line at the current time. It spans today, 7 or 30 days from today's midnight, not the
+  calendar week, which would be empty by Sunday; the choice is remembered
+  (`mco.dashboard.timelineView`). A lane draws only what ends inside the span and folds
+  all but the soonest three. Layout is `lib/timelineView.ts` (pure, unit-tested).
+- **Skills finishing** (`components/SkillCalendar.tsx`): a Today / Week / Month calendar
+  of queued skills by the local day they finish, stepping forward from the current
+  period; weeks start on Monday and the chosen view is remembered
+  (`mco.dashboard.calendarView`). It stays light whatever the fleet's queues hold: the
+  grid gets only per-day counts (`buildSkillCalendar()`, at most 42 days a request),
+  and the skills themselves load for the one selected day, 100 at a time
+  (`buildSkillCalendarDay()`, both in `services/skillCalendarService.ts`). Clicking the
+  open day again, or *Hide*, closes the list and leaves just the grid. It reads the
+  queues the last sync stored and makes no ESI calls. Only skills still to finish are
+  shown — ESI drops finished entries at the player's next queue edit, so past days
+  could never be complete — and paused queues have no finish dates, so they don't appear.
 - **Characters by total SP** (`components/charts/CharacterSpChart.tsx`): an amCharts
   5 single-level packed-circles chart (`Pack`, the d3 circle-packing layout), one
   circle per character sized by total SP — biggest circle = most SP, packed toward
@@ -56,9 +89,13 @@ availability (ready vs. cooldown countdown), total SP, wallet balance, and last 
 Built by `buildRoster()` (`services/characterSync.ts`).
 
 - **Filters**: free-text search (name / account / training skill / system / ship / tag),
-  account (incl. "unassigned"), training vs. idle, and tag. The search box reuses the
+  account (incl. "unassigned"), training vs. idle, online status, and tag. The search box reuses the
   characterId → tag-names lookup the Tags column sorts by, so a tag needle matches
   across tags where the dropdown narrows to exactly one.
+- **Online marker** beside each name (`components/OnlineDot.tsx`): solid green online,
+  hollow grey ring offline, "?" unknown. Unknown means never checked, login expired, or
+  no online scope (`services/onlineStatus.ts`): such a character is no longer polled, so
+  its last stored status is not shown as if it were current.
 - **Sorting**: every column, with sensible empty-value grouping (unassigned/untagged/
   never-synced always sink to the bottom regardless of direction). Pure logic in
   `lib/rosterView.ts`.
@@ -96,7 +133,7 @@ Built by `buildRoster()` (`services/characterSync.ts`).
   the sign-in then waiting. EVE SSO still asks for one consent per character — this
   removes the trip back to MCO between them, not the consent.
 - Per-row Sync / Sync all / Remove.
-- Summary chips: total characters, training, idle, combined SP.
+- Summary chips: total characters, training, idle, online, combined SP.
 - Training status is *derived*, not stored: the head of the *pending* queue
   (`skills/queue.ts` — see [esi.md](esi.md#finished-skill-queue-entries)) with a future
   finish date.
@@ -166,6 +203,14 @@ ship, medical-clone location, total SP, training status (current skill + time le
 skill-queue summary (entries queued + when the queue ends; paused/finished called
 out), and capability tag chips.
 
+**Who failed to log in.** Each card carries the same online marker as the Roster, and the
+toolbar counts them ("9 / 12 online", with unknown ones named separately). **Not online**
+narrows the cards to members that are offline or unknown, so after launching a group's
+clients what is left is the list to look at. **Check online** (`characters.checkOnline` →
+`checkOnlineNow`) asks ESI about this group's members at once instead of waiting for the
+2-minute presence poll; ESI caches the answer for 60 s, so a fresh login can still take a
+minute to show. A client waiting at character select counts as offline.
+
 A group can be given a **priority fit** and/or **priority skill plan** — the thing
 every member of this group should be working toward. When set, each member card grows
 a progress bar per objective (same red→green bar as the character sheet's plan card):
@@ -184,6 +229,27 @@ compared — where the character currently sits is irrelevant — and a member w
 home station set or no clone data synced is never flagged (missing data is not an
 alarm). NPC stations aren't searchable yet (no local station table); a medical clone
 in an NPC station still flags correctly because the location ids differ.
+
+### Compare skills (`/groups/:id/skills`, `pages/GroupSkills.tsx`)
+
+A diff of every member's trained skills, reached from **Compare skills…** on the group
+page (shown once there are two members). One row per skill any member has, one column per
+member, plus the lowest, highest and spread. It opens on the skills that differ, biggest
+spread first; tabs switch to the shared ones or all of them.
+`services/groupSkillService.ts` reads what the last sync stored, and the diffing is pure
+(`renderer/lib/groupSkillDiff.ts`).
+
+- **Compare against** the highest level in the group (default) or one member (`?ref=`).
+  Cells below it take the warning color, cells above it the accent color, and the number
+  under each name is how many skills that member is behind on. Click it to sort by them.
+- **Trained level, not active**, so an account that lapsed to Alpha doesn't look untrained.
+  "—" is a skill that isn't injected, `0` one that is but has no level yet. Both count as 0.
+- **Partial training** shows as `IV +62%`, with the SP in the tooltip. Whole levels decide
+  what differs, since only a finished level changes what a character can fly; **Count
+  partial training** (remembered in `mco-group-skills-partial`) makes the percentage count
+  too. Progress is rounded down to a whole percent and is as old as the last skill sync.
+- A member whose skills have never synced is named above the table and left out. Counting
+  them as untrained would make every skill differ.
 
 ### Pod locations (implant whitelist)
 
@@ -216,10 +282,23 @@ CRUD for capability tags ("Is able to Cyno") + assignment. Names are unique
 Tags are character-level and group-independent by design — see the Organization model
 in [CLAUDE.md](../CLAUDE.md#organization-model).
 
+**Importance order.** Each tag card has ↑/↓ buttons and its rank; the order
+(`tags.reorder`, stored in `tags.sort_order`) is the order tags appear in everywhere —
+roster chips, tag filters, context menus, group member rows — and what the roster's
+Tags-column sort compares, so the most important capability leads. New tags start last.
+
 **Skill rules (auto-assign).** A tag's "Skill rules" button opens a dialog that
 lists and edits a set of skill
-requirements (skill + minimum level; *all* must be met, checked against the trained
-level the same way fit analysis checks it). Saving applies them to the whole roster
+requirements, one row each (skill + minimum level; *every* row must be met, checked
+against the trained level the same way fit analysis checks it). A row can hold
+alternatives — it is then met by *any one* of its skills (AND across rows, OR within
+a row; stored as `tag_skill_rules.rule_group`). The skill picker offers
+"*class* (any race)" entries ("Titan (any race)", "Frigate (any race)",
+"Carrier (any race)") that add every racial variant as one row; the families are
+derived from the SDE skill names (`lib/tagRules.ts` `skillFamilies`: a race prefix —
+Amarr, Caldari, Gallente, Minmatar, Precursor, … — shared by at least two skills),
+so a newly patched-in variant joins on the next SDE import. A row's "or…" button
+adds any other skill as an alternative to that row. Saving applies them to the whole roster
 at once (`tags.setSkillRules`, which returns how many characters were newly tagged).
 After that, `syncCharacter` re-checks the rules for each character it syncs
 (`applyTagSkillRules(characterId)`), so a newly added character is tagged on its
@@ -579,7 +658,9 @@ the game** on the right, each pane scrolling its own list.
   parser and EVE's own skill-plan import both accept (via Electron's clipboard —
   `system:copyText` — since the renderer is sandboxed and packaged builds load from
   `file://`). The copy leaves remap lines out, since EVE's import has no such line;
-  the saved plan keeps them. *Save* creates a plan, or updates the edited one **in place** so group
+  the saved plan keeps them. The same export is a *Copy* button on each Skill Plans row
+  and on a plan's view page (`components/CopyPlanButton.tsx`, which renders the plan
+  through `plans:draft` so stored text is normalised the same way). *Save* creates a plan, or updates the edited one **in place** so group
   priorities and character-sheet cards keep pointing at it; *Save as new* forks it.
 - Opening a plan expands its lines into the per-level queue in place, preserving the
   author's order (`expandLevels`). It is lossless: a line whose name matches no skill
@@ -907,8 +988,11 @@ Other shortcuts, set in `App.tsx`:
   re-queued skill earns a fresh warning while a repeated sweep does not).
 - **Delivery** (`services/notificationDelivery.ts`): the half every kind shares —
   dedupe-keyed insert into the `notifications` table, one `notifications:changed` push
-  to the renderer per batch, and an OS toast for each notification that was actually new
-  (clicking it marks read + opens the window, creating one if the app is tray-only).
+  to the renderer per batch, and OS toasts for the notifications that were actually new
+  (clicking one marks read + opens the window, creating one if the app is tray-only).
+  The bell gets one row per notification, but toasts are bundled per kind per sweep
+  (`notifications/toastBundle.ts`): ten alts clearing fatigue together are one toast,
+  "10 characters cleared jump fatigue", listing five names and "and 5 more".
 - **UI** (`components/NotificationBell.tsx`): sidebar bell with unread badge,
   mark-read/mark-all-read, and dismissal — a ✕ per row plus "Dismiss all" (which
   confirms first, since dismissal cannot be undone). Dismissing marks the row read on
@@ -1096,7 +1180,9 @@ bell). Eight sections, plus the ESI activity panel:
   opens the profile directory.
 - **About**: version/runtime facts plus GitHub repository and issue-tracker links
   (opened externally via the window-open handler), and the update check —
-  "Check for updates" plus a line on what the last check found, and the switch for
+  "Check for updates" (which, in an installed Windows build, also downloads a release it
+  finds and then offers "Restart to install") plus a line on what the last check found,
+  and the switch for
   whether MCO checks on its own. Turning that off silences the update banner; the
   button here still works. It is the same switch the banner asks a new profile for on
   first launch, and it is hidden in a build that never checks anyway.

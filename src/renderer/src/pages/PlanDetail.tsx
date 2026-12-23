@@ -18,6 +18,7 @@ import {
 import GroupSelect from '../components/GroupSelect';
 import CostControls from '../components/CostControls';
 import BulkTagBar from '../components/BulkTagBar';
+import CopyPlanButton from '../components/CopyPlanButton';
 import { useCharacterContextMenu } from '../components/useCharacterContextMenu';
 
 /**
@@ -215,6 +216,7 @@ export default function PlanDetail() {
           <Link to={`/plans/${planId}/edit`} className="link-btn" data-testid="edit-plan">
             Edit plan
           </Link>
+          <CopyPlanButton planId={planId} onError={setError} testId="copy-plan" />
           <Link
             to={`/plans/compare?a=${planId}`}
             className="link-btn"

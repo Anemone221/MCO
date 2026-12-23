@@ -4,6 +4,7 @@ import { getDb } from '@main/db';
 import { listCharacterBlueprints } from '@main/db/repositories/blueprints';
 import { getCharacter } from '@main/db/repositories/characters';
 import { getJumpClones } from '@main/db/repositories/clones';
+import { listUnreadMail } from '@main/db/repositories/characterMail';
 import { getCharacterWalletRow } from '@main/db/repositories/characterWallet';
 import { getQueue, getTotalSp } from '@main/db/repositories/skills';
 import { createTag, listTagsForCharacter, setTagSkillRules } from '@main/db/repositories/tags';
@@ -58,6 +59,9 @@ describe('syncCharacter', () => {
     expect(count('character_location', ALICE)).toBe(1);
     expect(count('character_attributes', ALICE)).toBe(1);
     expect(count('character_mining_ledger', ALICE)).toBe(1);
+    expect(listUnreadMail()).toEqual([
+      { characterId: ALICE, characterName: 'Alice', unreadCount: 3 },
+    ]);
     // Only the tracked ref_type is banked; the market escrow line is not.
     expect(count('character_wallet_journal', ALICE)).toBe(1);
   });

@@ -27,6 +27,7 @@ function entry(overrides: {
   jumpFatigue?: RosterEntry['jumpFatigue'];
   cloneJump?: RosterEntry['cloneJump'];
   walletBalance?: number | null;
+  online?: boolean | null;
   training?: Partial<RosterEntry['training']>;
   queueLength?: number;
   queueEndDate?: string | null;
@@ -50,6 +51,7 @@ function entry(overrides: {
     jumpFatigue: overrides.jumpFatigue ?? null,
     cloneJump: overrides.cloneJump ?? null,
     walletBalance: overrides.walletBalance ?? null,
+    online: overrides.online ?? null,
     training: {
       isTraining: false,
       currentSkillTypeId: null,
@@ -151,7 +153,7 @@ describe('filterRoster', () => {
   });
 
   it('combines filters', () => {
-    expect(filterRoster(roster, { search: 'bob', account: 10, training: 'all' })).toEqual([]);
+    expect(filterRoster(roster, { ...NO_ROSTER_FILTERS, search: 'bob', account: 10 })).toEqual([]);
   });
 });
 
@@ -498,12 +500,33 @@ describe('applyPinnedOrder', () => {
   });
 });
 
+describe('online status', () => {
+  const on = entry({ id: 1, name: 'On', online: true });
+  const off = entry({ id: 2, name: 'Off', online: false });
+  const unknown = entry({ id: 3, name: 'Unknown', online: null });
+  const all = [on, off, unknown];
+
+  it.each([
+    ['all', all],
+    ['online', [on]],
+    ['offline', [off]],
+    ['unknown', [unknown]],
+  ] as const)('filter "%s" never mixes unknown with offline', (online, expected) => {
+    expect(filterRoster(all, { ...NO_ROSTER_FILTERS, online })).toEqual(expected);
+  });
+
+  it('counts only characters known to be online', () => {
+    expect(summarizeRoster(all).online).toBe(1);
+  });
+});
+
 describe('summarizeRoster', () => {
   it('counts training, idle, total SP, and combined wallet', () => {
     expect(summarizeRoster(roster)).toEqual({
       total: 3,
       training: 2,
       idle: 1,
+      online: 0,
       totalSp: 67_000_000,
       // Carol never synced a wallet, so only Alice + Bob count.
       totalWallet: 2_000_000_000,
@@ -515,6 +538,7 @@ describe('summarizeRoster', () => {
       total: 0,
       training: 0,
       idle: 0,
+      online: 0,
       totalSp: 0,
       totalWallet: 0,
     });

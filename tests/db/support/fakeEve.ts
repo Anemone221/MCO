@@ -265,6 +265,7 @@ export function answerCharacter(eve: FakeEve, characterId: number, name: string)
     },
   });
   eve.esi(`${base}/fatigue`, { body: {} });
+  eve.esi(`${base}/mail/labels`, { body: { labels: [], total_unread_count: 3 } });
   eve.esi(`${base}/wallet`, { body: 1_234_567.89 });
   eve.esi(`${base}/wallet/journal?page=1`, {
     pages: 1,

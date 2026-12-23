@@ -26,6 +26,7 @@ function entry(id: number, accountId: number | null, isTraining = false): Roster
     jumpFatigue: null,
     cloneJump: null,
     walletBalance: null,
+    online: null,
     training: {
       isTraining,
       currentSkillTypeId: null,

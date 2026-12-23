@@ -101,11 +101,14 @@ member, and three things you can pin to it:
 Capability tags — "Is able to Cyno", "Is able to Hyper HIC", "Is able to Fax". Tags live
 on the *character*, never on a group, because a capability travels with the character no
 matter which group it's in. Assign them from this page, by right-clicking a character
-anywhere it's listed, or in bulk from a fit's "Can fly fully" section.
+anywhere it's listed, or in bulk from a fit's "Can fly fully" section. Order them by
+importance with the ↑/↓ on each tag; every chip list across the app follows that order.
 
 A tag can also assign itself. Give it **skill rules** (say, Cynosural Field Theory V)
 and every character that meets all of them gets the tag now, and again whenever a
-sync finds that someone has finished the training. Rules only ever add the tag. If you
+sync finds that someone has finished the training. A rule can also accept alternatives:
+pick **Titan (any race)** or **Frigate (any race)** and any one racial variant at the
+chosen level counts, or use a rule's **or…** to add any other skill that should count too. Rules only ever add the tag. If you
 untag a matching character by hand, it stays untagged.
 
 ### Location
@@ -341,10 +344,12 @@ Scopes requested when you add a character:
 | `esi-industry.read_character_mining.v1` | The mining ledger |
 | `esi-structures.read_character.v1` | Mercenary Dens a character has anchored |
 | `esi-activities.read_character.v1` | The tactical operations standing at those dens |
+| `esi-mail.read_mail.v1` | The unread mail count on the Dashboard. MCO never fetches the mails themselves |
 
-The last two are new in 0.5.0. A character added before it keeps working exactly as it
-did, but needs re-authorizing once (Settings → Sync status) to grant them — until then the Mercenary Dens page names
-it as missing coverage rather than quietly showing no dens.
+The two den scopes are new in 0.5.0 and the mail scope is newer still. A character added before them keeps working exactly as it
+did, but needs re-authorizing once (Settings → Sync status) to grant them — until then the Dashboard
+lists it as missing a scope, and the Mercenary Dens page names it as missing coverage
+rather than quietly showing no dens.
 
 **Not** in that grant: `esi-corporations.read_blueprints.v1`. It's the one corporation
 scope MCO takes, it's requested per character on demand from the Blueprints page, and it
@@ -483,7 +488,7 @@ live in [`docs/`](docs/README.md):
 | [features.md](docs/features.md) | Every page in depth + the skill-analysis engine |
 | [development.md](docs/development.md) | Scripts, env vars, testing, CI, packaging |
 | [code-style.md](docs/code-style.md) | Conventions the codebase already follows |
-| [Possible Improvements.md](Possible%20Improvements.md) | Scored list of open improvements and what's done |
+| [docs/possible-improvements.md](docs/possible-improvements.md) | Scored list of open improvements and what's done |
 
 Issues and PRs go to [github.com/Anemone221/MCO](https://github.com/Anemone221/MCO).
 

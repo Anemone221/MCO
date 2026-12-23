@@ -5,7 +5,8 @@ import { defineConfig } from '@playwright/test';
  * project so `npm run test:e2e` never needs a packaged build.
  */
 export default defineConfig({
-  testDir: './tests/packaged',
+  testDir: './packaged',
+  outputDir: '../test-results',
   // A packaged app's first launch is slower than the dev build's — a cold asar
   // and, on Windows, Defender scanning a freshly written exe.
   timeout: 120_000,

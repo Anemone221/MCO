@@ -176,8 +176,7 @@ export async function syncMercenaryOperations(characterId: number): Promise<void
  * don't appear, which is what keeps the page short on a 90-character roster
  * where most characters have never anchored one.
  */
-export function buildMercenaryBoard(): MercenaryBoard {
-  const now = new Date();
+export function buildMercenaryBoard(now: Date = new Date()): MercenaryBoard {
   const characters = listCharacters();
   const byId = new Map(characters.map((c) => [c.id, c]));
   const accounts = new Map(listAccounts().map((a) => [a.id, a.label]));

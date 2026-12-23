@@ -88,6 +88,10 @@ The profile's version is shown in Settings → About.
 | 40 | sde_skill_descriptions | `sde_skill_descriptions` |
 | 41 | tag_skill_rules | `tag_skill_rules`, `tag_rule_opt_outs` |
 | 42 | esi_bridge | `bridge_registrations`, `bridge_grants`, `characters.auth_source` |
+| 43 | tag_skill_rule_groups | `tag_skill_rules.rule_group` |
+| 44 | tag_sort_order | `tags.sort_order` |
+| 45 | character_wallet_history | `character_wallet_history` |
+| 46 | character_mail | `character_mail` |
 
 ## Schema reference
 
@@ -132,6 +136,11 @@ The profile's version is shown in Settings → About.
   `home_location_id`/`home_location_type` (ESI's `home_location`).
 - **`character_fatigue`** — jump fatigue expiry + last jump date.
 - **`character_wallet`** — wallet balance (ISK) + `updated_at`.
+- **`character_wallet_history`** — the last balance read on each UTC day, one row per
+  character per day, written together with `character_wallet`. ESI reports only the
+  current balance, so this can't be re-downloaded. Feeds the Dashboard's wallet trend.
+- **`character_mail`** — unread mail count + `updated_at`, scope-gated
+  (`esi-mail.read_mail.v1`). The count only; no mail is fetched or stored.
 - **`character_attributes`** — the five neural attributes plus remap state
   (`bonus_remaps`, `last_remap_date`, `accrued_remap_cooldown_date` — nullable,
   ESI omits them for a never-remapped character).
@@ -246,12 +255,18 @@ Sync writes use a replace-all-rows-in-a-transaction pattern (`replaceSkills`,
   warning's wording. Cascades away with the character.
 - **`tags`** + **`character_tags`** — character *capabilities* ("Is able to Cyno").
   Tag names are unique case-insensitively (`idx_tags_name` on `name COLLATE NOCASE`).
+  `tags.sort_order` is the user's importance order (1 = most important); every tag
+  list and every character's chips are read `ORDER BY sort_order, name`. New tags go
+  last; `reorderTags` rewrites the whole order. v44 seeded it from the old name order.
   See the Organization model section of [CLAUDE.md](../CLAUDE.md#organization-model) for
   why groups and tags are deliberately separate concepts.
-- **`tag_skill_rules`** — `(tag_id, skill_type_id, min_level 1..5)`: a tag's
-  auto-assign rules. A character whose trained levels meet every rule of a tag is
-  added to `character_tags` (one `INSERT … SELECT … HAVING COUNT(*)` in
-  `applyTagSkillRules`), on rule save and after each character sync. Rules only add.
+- **`tag_skill_rules`** — `(tag_id, skill_type_id, min_level 1..5, rule_group)`: a
+  tag's auto-assign rules. Rules sharing a `rule_group` are alternatives (any one met
+  satisfies the group); every group must be met. A character meeting every group of a
+  tag is added to `character_tags` (one `INSERT … SELECT … HAVING COUNT(DISTINCT
+  rule_group)` in `applyTagSkillRules`), on rule save and after each character sync.
+  Rules only add. Groups are renumbered 1..n per tag on save; rules saved before v43
+  each got their own group, so they all stay required.
 - **`tag_rule_opt_outs`** — `(tag_id, character_id)`: rule-matched characters the user
   untagged by hand, skipped by `applyTagSkillRules`. Written by the remove-member calls
   only while the tag has rules; cleared by the add-member calls. Both tables cascade

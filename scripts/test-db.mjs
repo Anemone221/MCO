@@ -18,7 +18,7 @@ const vitestEntry = join(dirname(require.resolve('vitest/package.json')), 'vites
 
 const result = spawnSync(
   electronBinary,
-  [vitestEntry, 'run', '--config', 'vitest.db.config.ts', ...process.argv.slice(2)],
+  [vitestEntry, 'run', '--config', 'tests/vitest.db.config.ts', ...process.argv.slice(2)],
   { stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
 );
 if (result.error) {
