@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js ≥ 20.19 (CI uses 22)
+- Node.js ≥ 22 (better-sqlite3 13 requires it; CI uses 22)
 - `npm ci` (postinstall runs `electron-builder install-app-deps` to rebuild
   better-sqlite3's native binary against Electron)
 
@@ -109,7 +109,7 @@ Four layers, deliberately:
     it for Electron's ABI, so plain Node cannot load it. `scripts/test-db.mjs` starts
     vitest with the Electron binary in `ELECTRON_RUN_AS_NODE` mode instead: no second
     build, no rebuild step, and the suite exercises the binary the app ships. Config:
-    `vitest.db.config.ts`. Extra arguments pass through
+    `tests/vitest.db.config.ts`. Extra arguments pass through
     (`npm run test:db -- tests/db/login.test.ts`).
   - **`tests/db/support/electron.ts`** is aliased in for the `electron` module: a
     profile folder, reversible "encryption" for `safeStorage`, a `shell.openExternal`
@@ -142,7 +142,7 @@ Four layers, deliberately:
   (`out/main/index.js`) via Playwright's `_electron` against a throwaway temp
   `userData` dir per test, so tests are hermetic and don't touch your real profile.
   Covers: launch/empty states, account/group/tag persistence across restarts, fit and
-  plan import, page navigation, notification bell. Config: `playwright.config.ts`
+  plan import, page navigation, notification bell. Config: `tests/playwright.config.ts`
   (sequential, 1 worker — Electron apps don't parallelize well).
 - **Packaged smoke (Playwright, `tests/packaged/smoke.spec.ts`)** — runs against the
   output of `npm run dist:dir` rather than `out/`, because electron-builder exiting 0
@@ -150,7 +150,7 @@ Four layers, deliberately:
   better-sqlite3's `.node` and `resources/*.png` are unpacked beside it) and then boots
   the real `MCO.exe` against a temp profile — a bad `files` glob or an `asarUnpack`
   regression produces a "successful" build that never renders. Own config
-  (`playwright.packaged.config.ts`, longer timeouts) so `test:e2e` never needs a package.
+  (`tests/playwright.packaged.config.ts`, longer timeouts) so `test:e2e` never needs a package.
 
 When adding logic, keep the testable core pure and put the I/O at the edges — follow the
 existing pattern (e.g. `notifications/queueDrain.ts` pure, `notificationService.ts` does
@@ -162,17 +162,24 @@ Node and no window appears.
 
 ## CI (`.github/workflows/ci.yml`)
 
-On push to `main` and PRs, two jobs run in parallel:
+CI does **not** run on pushes, merges or pull requests. It runs in two cases only:
+
+- as the gate inside a release: `release.yml` calls it (`workflow_call`) and builds
+  nothing until it passes;
+- by hand: Actions → CI → *Run workflow*, picking a branch, to check
+  something before tagging it.
+
+Each run has two jobs in parallel:
 
 - **verify** — matrix over ubuntu / windows / macos:
   typecheck → lint → unit tests → database tests → build → e2e (under `xvfb-run` on
   Linux; the database tests need no display, Electron opens no window in that mode).
 - **package** — matrix over `windows-latest` / `macos-latest`: `npm run test:packaged`,
   i.e. `electron-builder --dir` plus the packaged smoke test, so a packaging-config
-  regression fails a push instead of waiting for someone to run `npm run dist` by hand.
-  Electron and electron-builder downloads are cached on `package-lock.json`. Pushes to
-  `main` also upload `release/win-unpacked` as an artifact (Windows only, 7-day retention;
-  skipped on PRs, where it'd be ~250 MB per run for no added signal).
+  regression fails the run instead of waiting for someone to run `npm run dist` by hand.
+  Electron and electron-builder downloads are cached on `package-lock.json`. Manual runs
+  also upload `release/win-unpacked` as an artifact (Windows only, 7-day retention;
+  skipped inside a release, which produces the real installer anyway).
 
 Those are the two platforms that ship builds. Linux's AppImage target is configured but
 not published, so it stays out of the packaging job — packaging runs are slow. The macOS
@@ -181,13 +188,17 @@ launch, so the smoke test would catch it.
 
 ## Releasing (`.github/workflows/release.yml`)
 
-Pushing a `v*` tag runs two stages:
+Pushing a `v*` tag runs four stages:
 
-1. **build** — `windows-latest` and `macos-latest` in parallel: typecheck → lint → unit
-   tests → `electron-builder --publish never`, then each uploads what it made (the NSIS
+1. **guard** — checks the tag equals `package.json`'s version, in seconds, before anything
+   expensive starts.
+2. **ci** — the whole of `ci.yml` above (all three OSes, database tests and e2e included,
+   plus the packaged smoke test).
+3. **build** — `windows-latest` and `macos-latest` in parallel:
+   `electron-builder --publish never`, then each uploads what it made (the NSIS
    installer, both DMGs, and the `latest*.yml` feed files) as a *workflow* artifact.
    `if-no-files-found: error`, so a leg that built nothing fails instead of passing.
-2. **publish** — one job, after both: downloads every artifact, checks the expected
+4. **publish** — one job, after both: downloads every artifact, checks the expected
    filenames are all present, and creates a single **draft** GitHub release with `gh`,
    then re-reads the release and fails if anything did not attach.
 
@@ -262,8 +273,12 @@ asked. Note that a dev build reads `unavailable` and shows neither prompt nor to
 `MCO_UPDATE_CHECK=1` is how you exercise them.
 
 An `off` profile is not cut off from updates: Settings → "Check for updates" still asks
-GitHub and still answers, with the release link. What `off` buys is that MCO never brings
-it up on its own.
+GitHub and still answers. In a build that can install in place, a check that finds a
+release also starts downloading it — clicking the button is the request to update — and
+the line beside it follows the download to a "Restart to install" button. It can't hand
+that off to the banner, which stays hidden for an `off` profile or a dismissed version.
+Elsewhere (macOS, a dev build) it answers with the release link. What `off` buys is that
+MCO never brings it up on its own.
 
 Two check paths, one shape. A packaged build asks the updater, so what it learns about is
 by definition something it can install; anything else falls back to GitHub's
@@ -359,7 +374,7 @@ CI (GitHub-hosted Windows runners) is unaffected — those images allow symlink 
 
 ### App icons
 
-The app icon derives from `Clonebay_1024.png` (repo root, the 1024×1024 master; the
+The app icon derives from `build/icon-source/Clonebay_1024.png` (the 1024×1024 master; the
 smaller `Clonebay_256/128.png` and the original 64px `Clonebay.png` are kept as
 convenience copies).
 
@@ -392,11 +407,11 @@ copy the master to `build/icon.png` + a 256 to `resources/icon.png`, downscale t
 pair, then rebuild the `.ico` by downscaling the master to each size. With ImageMagick:
 
 ```
-cp Clonebay_1024.png build/icon.png
-magick Clonebay_1024.png -resize 256x256 resources/icon.png
-magick Clonebay_1024.png -resize 32x32 resources/tray.png
-magick Clonebay_1024.png -resize 64x64 'resources/tray@2x.png'
-magick Clonebay_1024.png -define icon:auto-resize=256,128,64,48,32,24,16 build/icon.ico
+cp build/icon-source/Clonebay_1024.png build/icon.png
+magick build/icon-source/Clonebay_1024.png -resize 256x256 resources/icon.png
+magick build/icon-source/Clonebay_1024.png -resize 32x32 resources/tray.png
+magick build/icon-source/Clonebay_1024.png -resize 64x64 'resources/tray@2x.png'
+magick build/icon-source/Clonebay_1024.png -define icon:auto-resize=256,128,64,48,32,24,16 build/icon.ico
 ```
 
 ## Conventions

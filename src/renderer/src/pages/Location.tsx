@@ -17,6 +17,7 @@ import {
   NEAREST_METRIC_LABELS,
   type NearestMetric,
 } from '../lib/nearestView';
+import OnlineDot from '../components/OnlineDot';
 import BulkGroupBar from '../components/BulkGroupBar';
 import GroupSelect from '../components/GroupSelect';
 import TagSelect from '../components/TagSelect';
@@ -39,15 +40,6 @@ interface SystemGroup {
   security: number | null;
   regionName: string | null;
   members: LocationEntry[];
-}
-
-/**
- * Green dot for a character logged in right now. Nothing at all when offline or
- * unknown — with 90+ characters most are offline, and offline is routine.
- */
-function OnlineDot({ online }: { online: boolean | null }) {
-  if (online !== true) return null;
-  return <span className="online-dot" title="Online — location refreshed live" aria-label="Online" />;
 }
 
 function groupBySystem(entries: LocationEntry[]): SystemGroup[] {
@@ -184,7 +176,7 @@ function NearestTable({
               >
                 <td>
                   <span className="cell-name">
-                    <OnlineDot online={entry.online} />
+                    {entry.online === true && <OnlineDot online />}
                     <Link to={`/character/${entry.characterId}`}>{entry.characterName}</Link>
                   </span>
                 </td>
@@ -567,7 +559,7 @@ export default function Location() {
                   >
                     <span className="result-row">
                       <span>
-                        <OnlineDot online={member.online} />
+                        {member.online === true && <OnlineDot online />}
                         <Link to={`/character/${member.characterId}`}>{member.characterName}</Link>
                       </span>
                       <span className="muted">{member.docked ? 'Docked' : 'In space'}</span>

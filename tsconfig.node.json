@@ -27,10 +27,6 @@
     "src/preload/**/*",
     "src/shared/**/*",
     "electron.vite.config.ts",
-    "playwright.config.ts",
-    "playwright.packaged.config.ts",
-    "vitest.config.ts",
-    "vitest.db.config.ts",
     "tests/**/*"
   ],
   "exclude": ["tests/unit/renderer/**"]

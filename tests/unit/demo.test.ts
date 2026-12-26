@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   demoAccountLabel,
+  demoAttentionRow,
   demoCharacterName,
+  demoGroupSkillComparison,
   demoLocationEntry,
   demoLocationName,
   demoPath,
   demoRosterEntry,
   demoSystemName,
   demoText,
+  demoTimelineEvent,
   isDemoMode,
 } from '@renderer/lib/demo';
 import type { LocationEntry, RosterEntry } from '@shared/types';
@@ -29,6 +32,20 @@ describe('demoCharacterName', () => {
 
   it('does not leak the real name', () => {
     expect(demoCharacterName(96_000_002, 'My Real Pilot')).not.toContain('My Real Pilot');
+  });
+});
+
+describe('demoGroupSkillComparison', () => {
+  it('renames the members the way every other page does', () => {
+    const scrubbed = demoGroupSkillComparison({
+      groupId: 1,
+      groupName: 'Fleet',
+      members: [{ characterId: 96_000_003, characterName: 'My Real Pilot', skills: null }],
+      skills: [],
+    });
+
+    expect(scrubbed.members[0]!.characterName).toBe(demoCharacterName(96_000_003));
+    expect(JSON.stringify(scrubbed)).not.toContain('My Real Pilot');
   });
 });
 
@@ -97,7 +114,7 @@ function rosterEntry(): RosterEntry {
       id: 96_000_010,
       name: 'Secret Pilot',
       corpId: 1,
-      allianceId: null,
+      allianceId: 2,
       accountId: 3,
       addedAt: '2026-01-01T00:00:00Z',
       refreshedAt: null,
@@ -113,11 +130,14 @@ function rosterEntry(): RosterEntry {
     },
     queueLength: 0,
     queueEndDate: null,
+    corporation: { name: 'Secret Industries', ticker: 'SCRT' },
+    alliance: { name: 'Secret Alliance', ticker: 'SALLY' },
     systemName: '1DQ1-A',
     shipTypeName: 'Rorqual',
     jumpFatigue: null,
     cloneJump: null,
     walletBalance: 1000,
+    online: null,
   };
 }
 
@@ -127,6 +147,10 @@ describe('demoRosterEntry', () => {
     expect(entry.character.name).not.toBe('Secret Pilot');
     expect(entry.accountLabel).not.toBe('Krab Farm');
     expect(entry.systemName).not.toBe('1DQ1-A');
+    expect(entry.corporation?.name).not.toBe('Secret Industries');
+    expect(entry.corporation?.ticker).not.toBe('SCRT');
+    expect(entry.alliance?.name).not.toBe('Secret Alliance');
+    expect(entry.alliance?.ticker).not.toBe('SALLY');
     expect(entry.character.id).toBe(96_000_010);
     expect(entry.totalSp).toBe(55_000_000);
     expect(entry.shipTypeName).toBe('Rorqual');
@@ -157,5 +181,29 @@ describe('demoLocationEntry', () => {
     expect(scrubbed.shipName).not.toContain('Secret');
     expect(scrubbed.regionName).not.toBe('The Forge');
     expect(scrubbed.dockedName).not.toContain('Jita');
+  });
+});
+
+describe('Dashboard cards', () => {
+  it('masks character names, account labels and den planets', () => {
+    const subject = { key: 'k', deadline: null, unread: null };
+    const row = demoAttentionRow({
+      kind: 'omega-idle',
+      subjects: [
+        { ...subject, characterId: null, name: 'Real Account', place: null },
+        { ...subject, characterId: 7, name: 'Real Pilot', place: 'F-YH5B VI' },
+      ],
+    });
+    const event = demoTimelineEvent({
+      key: 'k',
+      kind: 'den-reinforced',
+      characterId: 7,
+      characterName: 'Real Pilot',
+      place: 'F-YH5B VI',
+      start: null,
+      end: '2026-12-15T12:00:00Z',
+    });
+    expect(JSON.stringify([row, event])).not.toMatch(/Real|F-YH5B/);
+    expect(event.characterName).toBe(row.subjects[1]!.name);
   });
 });

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { errorMessage, mco } from '../lib/ipc';
+import { summarizeOnline } from '../lib/groupView';
 import { useMcoData } from '../lib/useMcoData';
 import HomeStationPicker from '../components/HomeStationPicker';
 import PodWhitelistSection from '../components/PodWhitelistSection';
@@ -13,6 +14,8 @@ export default function GroupDetail() {
   const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notOnlineOnly, setNotOnlineOnly] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   // Refreshes on mount, when the route's group changes, and when a background
   // sync sweep updates character data.
@@ -26,7 +29,7 @@ export default function GroupDetail() {
       ]);
       return { detail, fits, plans, roster };
     },
-    { deps: [groupId], onCharactersChanged: ['sync', 'location', 'implants'] },
+    { deps: [groupId], onCharactersChanged: ['sync', 'location', 'implants', 'presence'] },
   );
   const { detail = null, fits = [], plans = [], roster = [] } = data ?? {};
 
@@ -42,6 +45,35 @@ export default function GroupDetail() {
       setBusy(false);
     }
   }
+
+  /** Ask ESI about this group's members now, rather than at the next presence poll. */
+  async function checkOnline(): Promise<void> {
+    if (!detail) return;
+    setChecking(true);
+    setError(null);
+    try {
+      const { failed } = await mco.characters.checkOnline(detail.group.characterIds);
+      // Reload first: it clears the error line this may then fill.
+      await reload();
+      if (failed > 0) {
+        setError(
+          `Online status could not be checked for ${failed} character(s) — showing what was last known.`,
+        );
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const presence = useMemo(() => summarizeOnline(detail?.members ?? []), [detail]);
+  // "Not online" keeps the unknown ones: after a group launch, a character
+  // nobody can vouch for belongs on the list of ones to look at.
+  const shownMembers = useMemo(
+    () => (detail?.members ?? []).filter((m) => !notOnlineOnly || m.online !== true),
+    [detail, notOnlineOnly],
+  );
 
   const members = useMemo(
     () => new Set(detail?.group.characterIds ?? []),
@@ -68,6 +100,42 @@ export default function GroupDetail() {
             <span className="stat-chip">
               <strong>{detail.members.length}</strong> members
             </span>
+          )}
+          {detail && detail.members.length > 0 && (
+            <>
+              <span className="stat-chip" data-testid="group-online-count">
+                <strong>{presence.online}</strong> / {detail.members.length} online
+                {presence.unknown > 0 && ` · ${presence.unknown} unknown`}
+              </span>
+              <label className="muted" title="Show only members that are offline or unknown">
+                <input
+                  type="checkbox"
+                  checked={notOnlineOnly}
+                  onChange={(e) => setNotOnlineOnly(e.target.checked)}
+                  data-testid="group-not-online"
+                />{' '}
+                Not online
+              </label>
+              <button
+                type="button"
+                className="ghost btn-sm"
+                disabled={checking}
+                onClick={() => void checkOnline()}
+                title="Ask EVE now who is logged in. EVE updates this once a minute, so a fresh login can take up to a minute to show."
+                data-testid="group-check-online"
+              >
+                {checking ? 'Checking…' : 'Check online'}
+              </button>
+            </>
+          )}
+          {detail && detail.members.length > 1 && (
+            <Link
+              to={`/groups/${groupId}/skills`}
+              title="See where this group's members have different skill levels"
+              data-testid="group-compare-skills"
+            >
+              Compare skills…
+            </Link>
           )}
           <button
             type="button"
@@ -229,9 +297,14 @@ export default function GroupDetail() {
               <h3>No members yet</h3>
               <p>Click “Edit members” to add characters to this group.</p>
             </div>
+          ) : shownMembers.length === 0 ? (
+            <div className="empty-state" data-testid="group-all-online">
+              <h3>Everyone is online</h3>
+              <p>All {detail.members.length} members are logged in.</p>
+            </div>
           ) : (
             <div className="member-grid" data-testid="group-member-grid">
-              {detail.members.map((member) => (
+              {shownMembers.map((member) => (
                 <MemberCard key={member.character.id} detail={detail} member={member} />
               ))}
             </div>

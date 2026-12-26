@@ -5,6 +5,7 @@ import type {
   AccountBucket,
   AppInfo,
   AppNotification,
+  AttentionRow,
   BackgroundModeSettings,
   BackupInfo,
   BlueprintBoard,
@@ -16,11 +17,13 @@ import type {
   Fit,
   FitAnalysis,
   GroupDetail,
+  GroupSkillComparison,
   LauncherSyncStatus,
   LocationEntry,
   LoginResult,
   MercenaryBoard,
   MiningSummary,
+  OnlineCheckResult,
   NearestBoard,
   PlanAnalysis,
   PlanDraftSource,
@@ -31,6 +34,8 @@ import type {
   SdeStatus,
   SdeUpdateStatus,
   ShipInfo,
+  SkillCalendarDay,
+  SkillCalendarDayDetail,
   SkillPlan,
   StructureImportProgress,
   StructureSearchResult,
@@ -40,8 +45,10 @@ import type {
   SystemSearchResult,
   Tag,
   TagSkillRule,
+  TimelineEvent,
   UpdateStatus,
   WalletSummary,
+  WalletTrend,
 } from './types';
 
 export const IpcChannel = {
@@ -53,6 +60,7 @@ export const IpcChannel = {
   charactersSync: 'characters:sync',
   charactersSyncAll: 'characters:syncAll',
   charactersSyncMany: 'characters:syncMany',
+  charactersCheckOnline: 'characters:checkOnline',
   charactersAssignAccount: 'characters:assignAccount',
   charactersAssignAccounts: 'characters:assignAccounts',
   charactersDetail: 'characters:detail',
@@ -65,6 +73,7 @@ export const IpcChannel = {
   accountsRemove: 'accounts:remove',
   groupsList: 'groups:list',
   groupsDetail: 'groups:detail',
+  groupsSkillComparison: 'groups:skillComparison',
   groupsCreate: 'groups:create',
   groupsRename: 'groups:rename',
   groupsSetPriorityFit: 'groups:setPriorityFit',
@@ -89,6 +98,8 @@ export const IpcChannel = {
   tagsRemoveMember: 'tags:removeMember',
   tagsRemoveMembers: 'tags:removeMembers',
   tagsSetSkillRules: 'tags:setSkillRules',
+  tagsSetFitRule: 'tags:setFitRule',
+  tagsReorder: 'tags:reorder',
   tagsSetLauncherSync: 'tags:setLauncherSync',
   sdeStatus: 'sde:status',
   sdeImport: 'sde:import',
@@ -125,6 +136,11 @@ export const IpcChannel = {
   blueprintsAddCorp: 'blueprints:addCorp',
   blueprintsRemoveCorp: 'blueprints:removeCorp',
   dashboardSummary: 'dashboard:summary',
+  dashboardSkillCalendar: 'dashboard:skillCalendar',
+  dashboardSkillCalendarDay: 'dashboard:skillCalendarDay',
+  dashboardAttention: 'dashboard:attention',
+  dashboardTimeline: 'dashboard:timeline',
+  dashboardWalletTrend: 'dashboard:walletTrend',
   walletSummary: 'wallet:summary',
   miningSummary: 'mining:summary',
   mercenaryBoard: 'mercenary:board',
@@ -297,6 +313,11 @@ export interface McoApi {
     syncAll: () => Promise<SyncResult[]>;
     /** Sync a chosen set of characters, reporting on `onSyncProgress` like "Sync all". */
     syncMany: (characterIds: number[]) => Promise<SyncResult[]>;
+    /**
+     * Ask ESI now whether these characters are logged in, instead of waiting for
+     * the next presence poll. ESI caches the answer for 60 s.
+     */
+    checkOnline: (characterIds: number[]) => Promise<OnlineCheckResult>;
     assignAccount: (characterId: number, accountId: number | null) => Promise<void>;
     /** Move many characters into one account (null = unassigned) in one transaction. */
     assignAccounts: (characterIds: number[], accountId: number | null) => Promise<void>;
@@ -322,6 +343,8 @@ export interface McoApi {
   groups: {
     list: () => Promise<CharacterGroup[]>;
     detail: (groupId: number) => Promise<GroupDetail>;
+    /** Every member's trained level in every skill any of them has. */
+    skillComparison: (groupId: number) => Promise<GroupSkillComparison>;
     create: (name: string, color?: string | null) => Promise<CharacterGroup>;
     rename: (groupId: number, name: string) => Promise<void>;
     setPriorityFit: (groupId: number, fitId: number | null) => Promise<void>;
@@ -367,6 +390,15 @@ export interface McoApi {
      * Rules are re-checked after every character sync.
      */
     setSkillRules: (tagId: number, rules: TagSkillRule[]) => Promise<number>;
+    /**
+     * Hand a tag out by a fit instead (null = off): everyone who can fly it
+     * fully gets the tag now and after every sync. Replaces the tag's skill
+     * rules (and saving skill rules clears the fit). Resolves to how many
+     * characters gained the tag.
+     */
+    setFitRule: (tagId: number, fitId: number | null) => Promise<number>;
+    /** Set the tag order, most important first; every tag list and chip row follows it. */
+    reorder: (tagIds: number[]) => Promise<void>;
     /** Pick whether the EVE launcher sync gives this tag a launch group. */
     setLauncherSync: (tagId: number, enabled: boolean) => Promise<void>;
   };
@@ -475,6 +507,16 @@ export interface McoApi {
   };
   dashboard: {
     summary: () => Promise<DashboardSummary>;
+    /** Per-day counts of skills finishing, over at most 42 local days (inclusive). */
+    skillCalendar: (from: string, to: string) => Promise<SkillCalendarDay[]>;
+    /** The first `limit` skills finishing on one local day, soonest first. */
+    skillCalendarDay: (day: string, limit: number) => Promise<SkillCalendarDayDetail>;
+    /** What needs the user right now, one row per kind of problem, worst first. */
+    attention: () => Promise<AttentionRow[]>;
+    /** Every running timer across the fleet, unordered. */
+    timeline: () => Promise<TimelineEvent[]>;
+    /** Total wallet ISK by UTC day, up to 90 days back. */
+    walletTrend: () => Promise<WalletTrend>;
   };
   wallet: {
     summary: () => Promise<WalletSummary>;

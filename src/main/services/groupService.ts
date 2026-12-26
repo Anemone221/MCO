@@ -118,6 +118,7 @@ export async function buildGroupDetail(groupId: number): Promise<GroupDetail> {
       queueEndDate: entry.queueEndDate,
       systemName: entry.systemName,
       shipTypeName: entry.shipTypeName,
+      online: entry.online,
       tags: tags.get(entry.character.id) ?? [],
       medicalClone: medicalCloneOf(entry.character.id),
       fitStatus: fitStatuses?.get(entry.character.id) ?? null,

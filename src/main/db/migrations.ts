@@ -908,9 +908,100 @@ export const MIGRATIONS: Migration[] = [
     `,
   },
   {
+    // Tag skill rules gain OR: rules sharing a `rule_group` are alternatives
+    // (any one met satisfies the group), and every group must be met. That is
+    // what "Titan V, any race" or "Frigate V, any race" needs — four racial
+    // skills, one requirement. Existing rules each become their own group
+    // (their rowid), so every rule saved before this stays required (AND).
+    version: 43,
+    name: 'tag_skill_rule_groups',
+    sql: `
+      ALTER TABLE tag_skill_rules ADD COLUMN rule_group INTEGER NOT NULL DEFAULT 0;
+      UPDATE tag_skill_rules SET rule_group = rowid;
+    `,
+  },
+  {
+    // Tags get a user-chosen order — most important first — which every tag
+    // list and every character's chips follow instead of the name. Existing
+    // tags keep the name order they were shown in until the user moves them.
+    version: 44,
+    name: 'tag_sort_order',
+    sql: `
+      ALTER TABLE tags ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+      UPDATE tags SET sort_order = (
+        SELECT r.n FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY name) AS n FROM tags) r
+        WHERE r.id = tags.id
+      );
+    `,
+  },
+  {
+    // One wallet balance per character per UTC day, for the Dashboard's trend:
+    // ESI only reports the balance now, so the history is what syncs bank.
+    // Seeded with every known balance on the day of the upgrade rather than
+    // its own `updated_at`, or one character last synced in spring would start
+    // the trend there alone, with a false jump when the others appear.
+    version: 45,
+    name: 'character_wallet_history',
+    sql: `
+      CREATE TABLE character_wallet_history (
+        character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+        day          TEXT NOT NULL,
+        balance      REAL NOT NULL,
+        PRIMARY KEY (character_id, day)
+      ) WITHOUT ROWID;
+
+      INSERT INTO character_wallet_history (character_id, day, balance)
+        SELECT character_id, date('now'), balance FROM character_wallet;
+    `,
+  },
+  {
+    // How much mail a character has not read (esi-mail.read_mail.v1), for the
+    // Dashboard's "Needs you" card. The count only: MCO never asks for mail.
+    version: 46,
+    name: 'character_mail',
+    sql: `
+      CREATE TABLE character_mail (
+        character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+        unread_count INTEGER NOT NULL,
+        updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `,
+  },
+  {
+    // Names and tickers of the corporations and alliances characters belong
+    // to, for the Roster's Corporation and Alliance columns. Keyed by entity,
+    // not by character: a roster of 90 sits in a handful of corps, so each name
+    // is stored once. `characters.corp_id` / `alliance_id` stay the link.
+    version: 47,
+    name: 'entity_names',
+    sql: `
+      CREATE TABLE entity_names (
+        kind       TEXT NOT NULL CHECK (kind IN ('corporation', 'alliance')),
+        id         INTEGER NOT NULL,
+        name       TEXT NOT NULL,
+        ticker     TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (kind, id)
+      ) WITHOUT ROWID;
+    `,
+  },
+  {
+    // A tag can be handed out by a fit instead of skill rules: every character
+    // the fit analysis says can fly it fully gets the tag, after each sync and
+    // when the fit is chosen (services/tagRuleService.ts). A tag uses one or the
+    // other — choosing a fit clears its skill rules and saving skill rules
+    // clears the fit. Deleting the fit turns auto-assign off and keeps the
+    // tags it already handed out, as removing skill rules does.
+    version: 48,
+    name: 'tag_fit_rule',
+    sql: `
+      ALTER TABLE tags ADD COLUMN fit_id INTEGER REFERENCES fits(id) ON DELETE SET NULL;
+    `,
+  },
+  {
     // Which tags the EVE launcher sync mirrors into launch groups. Off until the
     // user picks a tag: most tags are for use inside MCO only.
-    version: 43,
+    version: 49,
     name: 'tag_launcher_sync',
     sql: `
       ALTER TABLE tags ADD COLUMN launcher_sync INTEGER NOT NULL DEFAULT 0;

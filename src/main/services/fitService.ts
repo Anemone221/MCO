@@ -152,6 +152,41 @@ export function analyzeFitById(fitId: number): FitAnalysis {
 }
 
 /**
+ * Which of the given characters can fly a stored fit fully: the same `canFly`
+ * verdict the fit page shows (hull plus every counted item, trained level,
+ * finished queue entries included). Returns null when the verdict would be
+ * meaningless: the fit is gone, SDE skill data isn't imported, or the hull
+ * did not resolve (with no hull, every character would "fly" it).
+ */
+export function charactersWhoCanFly(fitId: number, characterIds: number[]): number[] | null {
+  const fit = getFit(fitId);
+  if (!fit || !getSdeStatus().hasSkillData) return null;
+
+  const resolvedFit = resolveEft(fit.eftText);
+  if (resolvedFit.shipTypeId === null) return null;
+  const directReqs = fitDirectReqs(resolvedFit);
+  if (directReqs.length === 0) return null;
+  if (characterIds.length === 0) return [];
+
+  const { skillPrereqs, allSkillIds } = buildSkillPrereqMap(
+    directReqs.map((r) => r.skillTypeId),
+    getSkillReqsForTypes,
+  );
+  const results = analyzeFit({
+    directReqs,
+    skillPrereqs,
+    ranks: getSkillRanks(allSkillIds),
+    skillNames: getTypeNames(allSkillIds),
+    characters: characterIds.map((id) => ({
+      characterId: id,
+      characterName: '',
+      skills: getEffectiveSkillMap(id),
+    })),
+  });
+  return results.filter((r) => r.canFly).map((r) => r.characterId);
+}
+
+/**
  * Skill status toward a fit for a specific character set, computed in one
  * analysis pass. A phantom zero-skill character yields the fit's from-zero SP
  * cost so each result carries a 0..1 progress share. Returns null when the

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountBucket } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
 import { buildAccountRows, idleOmegaAccounts, type AccountRowView } from '../lib/accountsView';
@@ -95,6 +95,7 @@ function AccountRow({
 export default function Accounts() {
   const [newAccount, setNewAccount] = useState('');
   const [busy, setBusy] = useState(false);
+  const newAccountInput = useRef<HTMLInputElement>(null);
 
   const { data, error, reload, setError } = useMcoData(async () => {
     const [accounts, roster] = await Promise.all([mco.accounts.list(), mco.characters.roster()]);
@@ -123,6 +124,8 @@ export default function Accounts() {
     if (!label) return;
     setNewAccount('');
     await run(() => mco.accounts.create(label));
+    // Keep the cursor in the field so several accounts can be entered back to back.
+    newAccountInput.current?.focus();
   }
 
   async function removeAccount(account: AccountBucket, count: number): Promise<void> {
@@ -148,9 +151,11 @@ export default function Accounts() {
         <h3>Add account</h3>
         <div className="toolbar__actions">
           <input
+            ref={newAccountInput}
             value={newAccount}
             placeholder="Account name"
-            disabled={busy}
+            // readOnly rather than disabled: disabling the input would drop its focus mid-create.
+            readOnly={busy}
             onChange={(e) => setNewAccount(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void createAccount();

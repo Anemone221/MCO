@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { errorMessage, mco } from '../lib/ipc';
 import { useMcoData } from '../lib/useMcoData';
 import { formatDate } from '../lib/format';
+import CopyPlanButton from '../components/CopyPlanButton';
 
 /** The per-plan visibility flags, each with its own setter channel. */
 type VisibilityFlag = 'showOnCharacterSheet' | 'showOnRoster';
@@ -195,6 +196,12 @@ export default function Plans() {
                   >
                     Edit
                   </Link>
+                  <CopyPlanButton
+                    planId={plan.id}
+                    onError={setError}
+                    className="ghost btn-sm"
+                    testId={`copy-plan-${plan.id}`}
+                  />
                   <button
                     type="button"
                     className="danger btn-sm"

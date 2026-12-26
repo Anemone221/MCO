@@ -6,7 +6,7 @@ import {
   reauthQueue,
   reauthReason,
   type ReauthEntry,
-} from '@renderer/lib/reauthQueue';
+} from '@shared/reauthQueue';
 
 function status(
   id: number,

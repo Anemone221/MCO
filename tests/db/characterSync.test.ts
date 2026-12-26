@@ -4,6 +4,7 @@ import { getDb } from '@main/db';
 import { listCharacterBlueprints } from '@main/db/repositories/blueprints';
 import { getCharacter } from '@main/db/repositories/characters';
 import { getJumpClones } from '@main/db/repositories/clones';
+import { listUnreadMail } from '@main/db/repositories/characterMail';
 import { getCharacterWalletRow } from '@main/db/repositories/characterWallet';
 import { getQueue, getTotalSp } from '@main/db/repositories/skills';
 import { createTag, listTagsForCharacter, setTagSkillRules } from '@main/db/repositories/tags';
@@ -58,8 +59,45 @@ describe('syncCharacter', () => {
     expect(count('character_location', ALICE)).toBe(1);
     expect(count('character_attributes', ALICE)).toBe(1);
     expect(count('character_mining_ledger', ALICE)).toBe(1);
+    expect(listUnreadMail()).toEqual([
+      { characterId: ALICE, characterName: 'Alice', unreadCount: 3 },
+    ]);
     // Only the tracked ref_type is banked; the market escrow line is not.
     expect(count('character_wallet_journal', ALICE)).toBe(1);
+  });
+
+  it('names the corporation and alliance on the roster, one lookup per entity', async () => {
+    seedCharacter({ characterId: ALICE, name: 'Alice' });
+    seedCharacter({ characterId: BOB, name: 'Bob' });
+    answerCharacter(eve, ALICE, 'Alice');
+    answerCharacter(eve, BOB, 'Bob');
+
+    await syncCharacter(ALICE);
+    await syncCharacter(BOB);
+
+    const roster = new Map(buildRoster().map((e) => [e.character.id, e]));
+    for (const id of [ALICE, BOB]) {
+      expect(roster.get(id)?.corporation).toEqual({ name: 'Test Holdings', ticker: 'TESTH' });
+      expect(roster.get(id)?.alliance).toEqual({ name: 'Test Alliance', ticker: 'TSTA' });
+    }
+    // Both share the corp: the cached answer serves the second character.
+    expect(eve.count('/corporations/98000001')).toBe(1);
+    expect(eve.count('/alliances/99000001')).toBe(1);
+  });
+
+  it('keeps the sync when the corporation lookup fails, and leaves the name unset', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    seedCharacter({ characterId: ALICE, name: 'Alice' });
+    answerCharacter(eve, ALICE, 'Alice');
+    eve.esi('/corporations/98000001', { status: 404, body: { error: 'not found' } });
+
+    await syncCharacter(ALICE);
+
+    const [entry] = buildRoster();
+    expect(entry?.character.refreshedAt).not.toBeNull();
+    expect(entry?.corporation).toBeNull();
+    expect(entry?.totalSp).toBe(1_280_000);
+    warn.mockRestore();
   });
 
   it('hands out skill-rule tags the character now qualifies for', async () => {

@@ -87,6 +87,47 @@ describe('migrations', () => {
     db.close();
   });
 
+  it('keep tag skill rules saved before rule groups all required (v43)', () => {
+    const db = new Database(':memory:');
+    migrateTo(db, 42);
+    db.prepare("INSERT INTO tags (id, name) VALUES (1, 'Recon cyno')").run();
+    db.prepare(
+      'INSERT INTO tag_skill_rules (tag_id, skill_type_id, min_level) VALUES (1, 21603, 5), (1, 22761, 4)',
+    ).run();
+    runMigrations(db);
+    const groups = db
+      .prepare('SELECT COUNT(DISTINCT rule_group) AS n FROM tag_skill_rules WHERE tag_id = 1')
+      .get() as { n: number };
+    expect(groups.n).toBe(2);
+    db.close();
+  });
+
+  it('give existing tags the name order they were shown in (v44)', () => {
+    const db = new Database(':memory:');
+    migrateTo(db, 43);
+    db.prepare("INSERT INTO tags (name) VALUES ('Fax'), ('Cyno'), ('Boost')").run();
+    runMigrations(db);
+    const names = db.prepare('SELECT name FROM tags ORDER BY sort_order').all() as Array<{ name: string }>;
+    expect(names.map((r) => r.name)).toEqual(['Boost', 'Cyno', 'Fax']);
+    db.close();
+  });
+
+  it('start the wallet trend with every known balance on the upgrade day (v45)', () => {
+    const db = new Database(':memory:');
+    migrateTo(db, 44);
+    db.exec(`
+      INSERT INTO characters (id, name) VALUES (1, 'Fresh'), (2, 'Stale');
+      INSERT INTO character_wallet (character_id, balance, updated_at)
+        VALUES (1, 100, datetime('now')), (2, 50, '2020-01-01 00:00:00');
+    `);
+    runMigrations(db);
+    const days = db
+      .prepare("SELECT day = date('now') AS today, SUM(balance) AS total FROM character_wallet_history GROUP BY day")
+      .all();
+    expect(days).toEqual([{ today: 1, total: 150 }]);
+    db.close();
+  });
+
   it('snapshot the profile before upgrading it, but not when creating it', () => {
     const dir = profile();
 

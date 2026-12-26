@@ -16,7 +16,7 @@ Reference material:
 | `ESI_CALLBACK_URL` | `http://localhost:8765/callback` — must match the app registration at developers.eveonline.com. |
 | `ESI_BASE_URL` | `https://esi.evetech.net` — ESI is versioned by **compatibility date**, not path prefixes. |
 | `ESI_COMPATIBILITY_DATE` | Pinned date sent as `X-Compatibility-Date` on every request; CCP guarantees response shapes as of that date. Bump deliberately (or override with `MCO_ESI_COMPAT_DATE`), re-testing response handling. |
-| `ESI_SCOPES` | skills, skillqueue, location, ship type, implants, clones, fatigue, wallet, structures, online, blueprints, mining (see below). |
+| `ESI_SCOPES` | skills, skillqueue, location, ship type, implants, clones, fatigue, wallet, structures, online, blueprints, mining, dens, activities, mail (see below). |
 | `OPTIONAL_ESI_SCOPES` | Scopes never requested by a plain "Add character" — currently only `esi-corporations.read_blueprints.v1`, opted into per character (see [Opt-in scopes](#opt-in-scopes)). Must still be listed on the app registration. |
 | `USER_AGENT` | `MCO/<version> (<contact email>; +repo URL)` — sent on every ESI/SSO/SDE request per CCP best practice. |
 
@@ -30,7 +30,12 @@ esi-characters.read_fatigue.v1     esi-wallet.read_character_wallet.v1
 esi-universe.read_structures.v1    esi-location.read_online.v1
 esi-characters.read_blueprints.v1  esi-industry.read_character_mining.v1
 esi-structures.read_character.v1   esi-activities.read_character.v1
+esi-mail.read_mail.v1
 ```
+
+`esi-mail.read_mail.v1` is wider than what MCO does with it: ESI has no scope for the
+unread count alone. `getCharacterMailLabels` is the only mail route called, and it
+returns no mail.
 
 Note `esi-structures.read_character.v1` is **not** `esi-universe.read_structures.v1`,
 which the list already carries: the universe scope resolves *other people's*
@@ -385,6 +390,7 @@ Thin, typed wrappers — one function per route, no logic:
 | `getCharacterWallet` | `/characters/{id}/wallet` | scoped |
 | `getCharacterWalletJournal` | `/characters/{id}/wallet/journal` | scoped (same scope as `getCharacterWallet`), paginated |
 | `getCharacterOnline` | `/characters/{id}/online` | scoped |
+| `getCharacterMailLabels` | `/characters/{id}/mail/labels` | scoped (`esi-mail.read_mail.v1`); only the unread count is read |
 | `getCharacterBlueprints` | `/characters/{id}/blueprints` | scoped, paginated |
 | `getCharacterMiningLedger` | `/characters/{id}/mining` | scoped (`esi-industry.read_character_mining.v1`), paginated |
 | `getCharacterMercenaryDens` | `/characters/{id}/structures/mercenary-dens` | scoped (`esi-structures.read_character.v1`) |

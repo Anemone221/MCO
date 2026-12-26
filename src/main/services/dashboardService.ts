@@ -7,6 +7,7 @@ import { listCharacters } from '../db/repositories/characters';
 import { listCharacterOnline } from '../db/repositories/characterOnline';
 import { sumWalletTotalsBetween } from '../db/repositories/characterWalletJournal';
 import { getTotalSpByCharacter } from '../db/repositories/skills';
+import { trainingQueues } from './fleetCandidates';
 import { currentMonthBoundsUtc } from '../wallet/monthIncome';
 
 /** Bounds a promise so one slow/hung external call can't stall the whole dashboard. */
@@ -62,7 +63,7 @@ export async function buildDashboardSummary(): Promise<DashboardSummary> {
     serverStatus,
     esiHealth,
     online: { onlineCount, missingScopeCount, totalCharacters: characters.length },
-    charactersRegistered: characters.length,
+    trainingCount: trainingQueues(Date.now()).size,
     totalSp,
     income,
     characters: characterEntries,

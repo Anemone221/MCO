@@ -6,7 +6,12 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { Link } from 'react-router-dom';
-import type { GroupObjectiveStatus, RosterEntry, RosterPlanColumn } from '@shared/types';
+import type {
+  EntityName,
+  GroupObjectiveStatus,
+  RosterEntry,
+  RosterPlanColumn,
+} from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
 import { useNow } from '../lib/useNow';
 import { useMcoData } from '../lib/useMcoData';
@@ -34,6 +39,7 @@ import { summarizeQueue } from '../lib/groupView';
 import { formatCost, loadCostView } from '../lib/costView';
 import { ALL_TAGS, memberIdSet, tagsForCharacter, type TagFilter } from '../lib/tags';
 import CharacterAvatar from '../components/CharacterAvatar';
+import OnlineDot from '../components/OnlineDot';
 import TagSelect from '../components/TagSelect';
 import ColumnPicker from '../components/ColumnPicker';
 import CharacterContextMenu from '../components/CharacterContextMenu';
@@ -51,6 +57,18 @@ interface TagMenuState {
   y: number;
   characterId: number;
   characterName: string;
+}
+
+/** Corporation or alliance name; the ticker rides along as a tooltip. */
+function EntityCell({ entity }: { entity: EntityName | null }) {
+  if (!entity) {
+    return (
+      <td>
+        <span className="muted">—</span>
+      </td>
+    );
+  }
+  return <td title={entity.ticker ? `[${entity.ticker}]` : undefined}>{entity.name}</td>;
 }
 
 function TrainingCell({ entry }: { entry: RosterEntry }) {
@@ -188,7 +206,7 @@ export default function Roster() {
       ]);
       return { roster, accounts, tags, groups, planProgress };
     },
-    { onCharactersChanged: ['sync', 'location'] },
+    { onCharactersChanged: ['sync', 'location', 'presence'] },
   );
   const { roster = [], accounts = [], tags = [], groups = [], planProgress } = data ?? {};
   const planColumns = useMemo<RosterPlanColumn[]>(() => planProgress?.plans ?? [], [planProgress]);
@@ -413,6 +431,9 @@ export default function Roster() {
           <span className="stat-chip">
             <strong>{summary.idle}</strong> idle
           </span>
+          <span className="stat-chip" data-testid="roster-online-count">
+            <strong>{summary.online}</strong> online
+          </span>
           <span className="stat-chip">
             <strong>{formatSp(summary.totalSp)}</strong> combined
           </span>
@@ -426,7 +447,7 @@ export default function Roster() {
         <div className="filter-bar">
           <input
             type="search"
-            placeholder="Search name, account, skill, or tag…"
+            placeholder="Search name, account, corp, skill, or tag…"
             value={filters.search}
             onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
             data-testid="roster-search"
@@ -460,6 +481,19 @@ export default function Roster() {
             <option value="all">Training + idle</option>
             <option value="training">Training only</option>
             <option value="idle">Idle only</option>
+          </select>
+          <select
+            value={filters.online}
+            onChange={(e) =>
+              setFilters((f) => ({ ...f, online: e.target.value as RosterFilters['online'] }))
+            }
+            aria-label="Filter by online status"
+            data-testid="roster-online-filter"
+          >
+            <option value="all">Online + offline</option>
+            <option value="online">Online only</option>
+            <option value="offline">Offline only</option>
+            <option value="unknown">Online unknown</option>
           </select>
           <TagSelect
             tags={tags}
@@ -649,6 +683,7 @@ export default function Roster() {
                   <td>
                     <span className="cell-with-avatar">
                       <CharacterAvatar characterId={entry.character.id} />
+                      <OnlineDot online={entry.online} />
                       <span className="cell-name">
                         <Link to={`/character/${entry.character.id}`}>{entry.character.name}</Link>
                       </span>
@@ -680,6 +715,8 @@ export default function Roster() {
                       </select>
                     </td>
                   )}
+                  {columns.corporation && <EntityCell entity={entry.corporation} />}
+                  {columns.alliance && <EntityCell entity={entry.alliance} />}
                   {columns.tags && (
                     <td>
                       {tagNames.has(entry.character.id) ? (

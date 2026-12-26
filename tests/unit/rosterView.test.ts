@@ -22,11 +22,14 @@ function entry(overrides: {
   accountLabel?: string | null;
   totalSp?: number;
   refreshedAt?: string | null;
+  corporation?: RosterEntry['corporation'];
+  alliance?: RosterEntry['alliance'];
   systemName?: string | null;
   shipTypeName?: string | null;
   jumpFatigue?: RosterEntry['jumpFatigue'];
   cloneJump?: RosterEntry['cloneJump'];
   walletBalance?: number | null;
+  online?: boolean | null;
   training?: Partial<RosterEntry['training']>;
   queueLength?: number;
   queueEndDate?: string | null;
@@ -45,11 +48,14 @@ function entry(overrides: {
     totalSp: overrides.totalSp ?? 0,
     queueLength: overrides.queueLength ?? 0,
     queueEndDate: overrides.queueEndDate ?? null,
+    corporation: overrides.corporation ?? null,
+    alliance: overrides.alliance ?? null,
     systemName: overrides.systemName ?? null,
     shipTypeName: overrides.shipTypeName ?? null,
     jumpFatigue: overrides.jumpFatigue ?? null,
     cloneJump: overrides.cloneJump ?? null,
     walletBalance: overrides.walletBalance ?? null,
+    online: overrides.online ?? null,
     training: {
       isTraining: false,
       currentSkillTypeId: null,
@@ -151,7 +157,7 @@ describe('filterRoster', () => {
   });
 
   it('combines filters', () => {
-    expect(filterRoster(roster, { search: 'bob', account: 10, training: 'all' })).toEqual([]);
+    expect(filterRoster(roster, { ...NO_ROSTER_FILTERS, search: 'bob', account: 10 })).toEqual([]);
   });
 });
 
@@ -247,6 +253,40 @@ describe('sortRoster', () => {
     const input = [...roster];
     sortRoster(input, { key: 'sp', dir: 'desc' });
     expect(input).toEqual(roster);
+  });
+});
+
+describe('corporation and alliance columns', () => {
+  const pilots = [
+    entry({ id: 1, name: 'Alice', corporation: { name: 'Zeta Works', ticker: 'ZETA' } }),
+    entry({
+      id: 2,
+      name: 'Bob',
+      corporation: { name: 'Alpha Mining', ticker: 'AMIN' },
+      alliance: { name: 'Goonish Swarm', ticker: 'GSW' },
+    }),
+    entry({ id: 3, name: 'Carol' }),
+  ];
+
+  it('matches corporation and alliance by name or ticker', () => {
+    const search = (s: string) =>
+      filterRoster(pilots, { ...NO_ROSTER_FILTERS, search: s }).map((e) => e.character.id);
+    expect(search('zeta works')).toEqual([1]);
+    expect(search('amin')).toEqual([2]);
+    expect(search('gsw')).toEqual([2]);
+  });
+
+  it('sorts by corporation with unresolved corporations last both ways', () => {
+    const ids = (dir: 'asc' | 'desc') =>
+      sortRoster(pilots, { key: 'corporation', dir }).map((e) => e.character.id);
+    expect(ids('asc')).toEqual([2, 1, 3]);
+    expect(ids('desc')).toEqual([1, 2, 3]);
+  });
+
+  it('sorts by alliance with alliance-less characters last', () => {
+    expect(
+      sortRoster(pilots, { key: 'alliance', dir: 'asc' }).map((e) => e.character.id),
+    ).toEqual([2, 1, 3]);
   });
 });
 
@@ -498,12 +538,33 @@ describe('applyPinnedOrder', () => {
   });
 });
 
+describe('online status', () => {
+  const on = entry({ id: 1, name: 'On', online: true });
+  const off = entry({ id: 2, name: 'Off', online: false });
+  const unknown = entry({ id: 3, name: 'Unknown', online: null });
+  const all = [on, off, unknown];
+
+  it.each([
+    ['all', all],
+    ['online', [on]],
+    ['offline', [off]],
+    ['unknown', [unknown]],
+  ] as const)('filter "%s" never mixes unknown with offline', (online, expected) => {
+    expect(filterRoster(all, { ...NO_ROSTER_FILTERS, online })).toEqual(expected);
+  });
+
+  it('counts only characters known to be online', () => {
+    expect(summarizeRoster(all).online).toBe(1);
+  });
+});
+
 describe('summarizeRoster', () => {
   it('counts training, idle, total SP, and combined wallet', () => {
     expect(summarizeRoster(roster)).toEqual({
       total: 3,
       training: 2,
       idle: 1,
+      online: 0,
       totalSp: 67_000_000,
       // Carol never synced a wallet, so only Alice + Bob count.
       totalWallet: 2_000_000_000,
@@ -515,6 +576,7 @@ describe('summarizeRoster', () => {
       total: 0,
       training: 0,
       idle: 0,
+      online: 0,
       totalSp: 0,
       totalWallet: 0,
     });

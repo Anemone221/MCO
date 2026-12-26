@@ -56,8 +56,8 @@ as of commit `f24325b`; read one with `git show f24325b:docs/release-review.md`.
 _New. Effort M._
 
 Adding a character is one click, one browser round trip and one return to MCO
-([Roster.tsx:281](src/renderer/src/pages/Roster.tsx#L281) →
-`startLogin` in [esi-oauth.ts:204](src/main/auth/esi-oauth.ts#L204)), so a 93-character
+([Roster.tsx:281](../src/renderer/src/pages/Roster.tsx#L281) →
+`startLogin` in [esi-oauth.ts:204](../src/main/auth/esi-oauth.ts#L204)), so a 93-character
 roster is 93 repetitions of that. The same cost comes back every time a scope is added to
 `ESI_SCOPES`, which has happened three times recently (mining ledger, character
 structures, activities): every character is then missing a scope, and the only guidance
@@ -101,7 +101,7 @@ The Roster acts on one character at a time. Assigning accounts is a per-row drop
 tags and groups are a per-row right-click menu, and Sync and Remove are per-row buttons.
 Each single action sets `busy`, which disables every button in the table, and then
 reloads five IPC calls, including a plan analysis of the whole roster
-([Roster.tsx:175](src/renderer/src/pages/Roster.tsx#L175)). Bulk tagging exists only from
+([Roster.tsx:175](../src/renderer/src/pages/Roster.tsx#L175)). Bulk tagging exists only from
 a fit's or plan's result header. Putting 93 characters into about 31 accounts is
 therefore 93 dropdown changes with a full reload between each.
 
@@ -119,7 +119,7 @@ _Partly carried over (release-review §3.4); scheduled backups are new. Effort S
 The profile database holds data that cannot be fetched again: wallet journal and mining
 ledger rows older than ESI's 30-day window, plus the whole organization model (accounts,
 groups, tags, critical clones, plans, fits). The only backup is a manual export in
-Settings ([settingsService.ts:161](src/main/services/settingsService.ts#L161)).
+Settings ([settingsService.ts:161](../src/main/services/settingsService.ts#L161)).
 Migrations are delivered by the auto-updater and applied on the next start with no copy
 taken first, and there have been 40 of them in 21 commits.
 
@@ -134,11 +134,11 @@ procedure is "quit, replace the file by hand".
 _Carried over (release-review §3.2 and §2.2.8). Effort S._
 
 The importer writes each table in its own transaction as its file comes out of the zip
-([importer.ts:66](src/main/sde/importer.ts#L66)). A failure halfway (corrupt zip, full
+([importer.ts:66](../src/main/sde/importer.ts#L66)). A failure halfway (corrupt zip, full
 disk, the app closed during import) leaves groups from one build beside types and skill
 requirements from another, and fit and plan analysis then run on mixed data with no
 error. The download has no timeout and no length check
-([downloader.ts:35](src/main/sde/downloader.ts#L35)), so a stalled connection hangs the
+([downloader.ts:35](../src/main/sde/downloader.ts#L35)), so a stalled connection hangs the
 import with no way to cancel. This matters more than when it was first noted, because MCO
 now discovers new SDE builds at run time and imports happen after every game patch.
 
@@ -184,12 +184,12 @@ most for the tray mode, where MCO runs for days unattended.
 _Carried over (optimization.md §1–2), extended with live tracking. Effort M._
 
 Several builders still query once per character. `buildRoster` reads the queue and the
-SP total per character ([characterSync.ts:567](src/main/services/characterSync.ts#L567)).
+SP total per character ([characterSync.ts:567](../src/main/services/characterSync.ts#L567)).
 The Dashboard reads SP per character and decodes a stored JWT per character to check one
 scope. New since the earlier review: live tracking's `observeCharacter` reads the entire
 implants table, the entire locations table and the entire critical-set table once for
 each online character every 20 seconds
-([liveTracking.ts:123](src/main/services/liveTracking.ts#L123)), and `hasScope` decodes a
+([liveTracking.ts:123](../src/main/services/liveTracking.ts#L123)), and `hasScope` decodes a
 JWT on every call. No statement is prepared once and reused.
 
 Each read is fast, so this is not a visible problem today. It is the part that scales
@@ -204,7 +204,7 @@ queries are tested.
 _Carried over (release-review §3.1). Effort S._
 
 `esi_cache` has no delete path at all
-([esiCache.ts](src/main/db/repositories/esiCache.ts)). Every URL ever fetched keeps its
+([esiCache.ts](../src/main/db/repositories/esiCache.ts)). Every URL ever fetched keeps its
 last response body. Removing a character deletes its row and its token, but the cached
 ESI responses for that character (wallet balance, location, clones, implants, journal
 pages) stay in the database, and they also go into every backup file.
@@ -219,7 +219,7 @@ of the file.
 
 _New. Effort S._
 
-[eslint.config.mjs](eslint.config.mjs) registers `eslint-plugin-react-hooks` as a plugin
+[eslint.config.mjs](../eslint.config.mjs) registers `eslint-plugin-react-hooks` as a plugin
 but applies none of its rules, so `rules-of-hooks` and `exhaustive-deps` are not checked.
 `useMcoData` was deliberately written around the missing `exhaustive-deps`. The
 TypeScript rules are the non-type-aware set, so `no-floating-promises` and
@@ -269,7 +269,7 @@ after 30 days) keeps the table bounded.
 _New. Effort S._
 
 The log is an in-memory buffer of the last 5,000 lines of the current session
-([log.ts](src/main/log.ts)). A crash writes a report, but anything short of a crash is
+([log.ts](../src/main/log.ts)). A crash writes a report, but anything short of a crash is
 lost on restart: a sweep that failed overnight in tray mode, or characters that went
 "login expired" yesterday. In a long tray session with live tracking, 5,000 lines can
 also roll over within the session.
@@ -285,7 +285,7 @@ _Carried over (release-review §2.2.5). Effort S._
 
 Refresh tokens are encrypted with `safeStorage`, but the access token is stored as plain
 text in `tokens.access_token`
-([tokens.ts:78](src/main/db/repositories/tokens.ts#L78)). A copied `mco.sqlite`, or an
+([tokens.ts:78](../src/main/db/repositories/tokens.ts#L78)). A copied `mco.sqlite`, or an
 exported backup, therefore contains tokens for every character that stay valid for up to
 20 minutes. Backups are the file users are most likely to move around or share when
 asking for help.
@@ -328,8 +328,8 @@ _New. Effort S._
 
 The rate limiter watches the legacy error-limit headers proactively, but handles the
 newer per-route rate limit only after the fact, by backing off when a 429 arrives
-([rate-limiter.ts:96](src/main/esi/rate-limiter.ts#L96),
-[client.ts:206](src/main/esi/client.ts#L206)). Each 429 pauses every request in the app
+([rate-limiter.ts:96](../src/main/esi/rate-limiter.ts#L96),
+[client.ts:206](../src/main/esi/client.ts#L206)). Each 429 pauses every request in the app
 for the `Retry-After` period, which defaults to 60 seconds. Live tracking has added a
 steady request stream that makes hitting a bucket more likely.
 
@@ -344,7 +344,7 @@ and it could release the slot first.
 
 _Carried over (optimization.md §3a). Effort S._
 
-[App.tsx](src/renderer/src/App.tsx) imports all 19 pages eagerly, so amCharts, the
+[App.tsx](../src/renderer/src/App.tsx) imports all 19 pages eagerly, so amCharts, the
 largest dependency, is parsed at startup even when the user never opens a chart page.
 `React.lazy` on the chart pages (Dashboard, Wallet, Mining, Character detail) with a
 `Suspense` fallback reduces startup work.
@@ -357,10 +357,10 @@ problem.
 
 _Partly carried over (release-review §5.5). Effort M._
 
-[PlanCreator.tsx](src/renderer/src/pages/PlanCreator.tsx) is 1,547 lines, about 2.5 times
-the next-largest page. [styles.css](src/renderer/src/styles.css) is 2,972 lines in one
-file. [shared/types.ts](src/shared/types.ts) has grown from 816 lines at the last review
-to 1,394. [planDraft.ts](src/renderer/src/lib/planDraft.ts) is 901. Three of these four
+[PlanCreator.tsx](../src/renderer/src/pages/PlanCreator.tsx) is 1,547 lines, about 2.5 times
+the next-largest page. [styles.css](../src/renderer/src/styles.css) is 2,972 lines in one
+file. [shared/types.ts](../src/shared/types.ts) has grown from 816 lines at the last review
+to 1,394. [planDraft.ts](../src/renderer/src/lib/planDraft.ts) is 901. Three of these four
 are being changed in the current working tree, which is typical: they are the files every
 feature touches.
 
@@ -390,9 +390,9 @@ _Mixed. Effort S each._
 
 - **One helper for the skills URL** — ✅ done (`skillsCacheUrl` in `esi/endpoints.ts`). The "is this
   character due" check builds `/characters/<id>/skills` by hand in
-  [characterSync.ts:490](src/main/services/characterSync.ts#L490) and
-  [settingsService.ts:28](src/main/services/settingsService.ts#L28), and both must match
-  [endpoints.ts:50](src/main/esi/endpoints.ts#L50) exactly. If they drift, every
+  [characterSync.ts:490](../src/main/services/characterSync.ts#L490) and
+  [settingsService.ts:28](../src/main/services/settingsService.ts#L28), and both must match
+  [endpoints.ts:50](../src/main/esi/endpoints.ts#L50) exactly. If they drift, every
   character is "due" every hour with no error. Export one helper from `endpoints.ts`.
 - **Cap input lengths** (carried over, release-review §2.2.7). Tag, group and account
   names and pasted fit or plan text are stored with no length limit.

@@ -12,6 +12,7 @@ import {
   SCOPE_READ_CHARACTER_STRUCTURES,
   SCOPE_READ_CLONES,
   SCOPE_READ_FATIGUE,
+  SCOPE_READ_MAIL,
   SCOPE_READ_IMPLANTS,
   SCOPE_READ_MINING,
   SCOPE_READ_ONLINE,
@@ -19,6 +20,7 @@ import {
 } from '../config';
 import { grantedScopes } from '../auth/token-store';
 import { connectivity } from '../esi/connectivity';
+import { onlineByCharacter } from './onlineStatus';
 import { recordEvent } from '../esi/esiLog';
 import {
   skillsCacheUrl,
@@ -27,6 +29,7 @@ import {
   getCharacterFatigue,
   getCharacterImplants,
   getCharacterLocation,
+  getCharacterMailLabels,
   getCharacterOnline,
   getCharacterPublic,
   getCharacterShip,
@@ -35,6 +38,8 @@ import {
   getCharacterMiningLedger,
   getCharacterWallet,
   getCharacterWalletJournal,
+  getAlliancePublic,
+  getCorporationPublic,
 } from '../esi/endpoints';
 import {
   getAllCloneMeta,
@@ -58,7 +63,9 @@ import {
   upsertCharacterFatigue,
 } from '../db/repositories/characterFatigue';
 import { upsertCharacterAttributes } from '../db/repositories/characterAttributes';
+import { getEntityNames, upsertEntityName } from '../db/repositories/entityNames';
 import { listCharacterWallets, upsertCharacterWallet } from '../db/repositories/characterWallet';
+import { upsertUnreadMail } from '../db/repositories/characterMail';
 import { upsertCharacterOnline } from '../db/repositories/characterOnline';
 import { isTrackedRefType, upsertJournalEntries } from '../db/repositories/characterWalletJournal';
 import { upsertMiningEntries } from '../db/repositories/characterMining';
@@ -73,7 +80,7 @@ import {
   type QueueRow,
 } from '../db/repositories/skills';
 import { getSystems, getTypeNames } from '../db/repositories/sde';
-import { applyTagSkillRules } from '../db/repositories/tags';
+import { applyTagRules } from './tagRuleService';
 import { pendingQueue } from '../skills/queue';
 import { resolveStructures } from './structureService';
 import { resolvePlanets } from './planetService';
@@ -177,6 +184,24 @@ const SYNC_TASKS: SyncTask[] = [
     },
   },
   {
+    // Names for the corp and alliance ids the Skills task just stored. Public
+    // routes, and the ESI response cache dedupes them: a roster sits in a
+    // handful of corps, so this is a few requests per cache window however
+    // many characters share them. Best-effort — an unnamed corp is cosmetic.
+    name: 'Affiliation',
+    async run({ characterId }) {
+      const character = getCharacter(characterId);
+      if (character?.corpId != null) {
+        const corp = await getCorporationPublic(character.corpId);
+        upsertEntityName('corporation', character.corpId, corp.name, corp.ticker);
+      }
+      if (character?.allianceId != null) {
+        const alliance = await getAlliancePublic(character.allianceId);
+        upsertEntityName('alliance', character.allianceId, alliance.name, alliance.ticker);
+      }
+    },
+  },
+  {
     name: 'Location',
     async run({ characterId, noteStructure }) {
       const [location, ship] = await Promise.all([
@@ -254,6 +279,14 @@ const SYNC_TASKS: SyncTask[] = [
     name: 'Wallet journal',
     scope: SCOPE_READ_WALLET,
     run: ({ characterId }) => syncWalletJournal(characterId),
+  },
+  {
+    name: 'Mail',
+    scope: SCOPE_READ_MAIL,
+    async run({ characterId }) {
+      const labels = await getCharacterMailLabels(characterId);
+      upsertUnreadMail(characterId, labels.total_unread_count ?? 0);
+    },
   },
   {
     name: 'Mining ledger',
@@ -360,11 +393,11 @@ export async function syncCharacter(characterId: number): Promise<void> {
   // Deduped and resolve-once inside the service; never throws.
   await resolvePlanets(planetIds);
 
-  // Skill-driven tags: the skills were just rewritten, so this is the moment a
-  // character can newly meet a tag's rules — whether it was just added or has
-  // finished training since the last sweep. Best-effort, like the tasks above.
+  // Skill- and fit-driven tags: the skills were just rewritten, so this is the
+  // moment a character can newly meet a tag's rules — whether it was just added
+  // or has finished training since the last sweep. Best-effort, like the tasks above.
   try {
-    const added = applyTagSkillRules(characterId);
+    const added = applyTagRules(characterId);
     if (added > 0) console.log(`[sync] auto-tagged character ${characterId} with ${added} tag(s)`);
   } catch (err) {
     console.warn(`Tag rule check failed for character ${characterId}:`, err);
@@ -623,6 +656,9 @@ export function buildRoster(): RosterEntry[] {
   const locations = new Map(listCharacterLocations().map((l) => [l.characterId, l]));
   const fatigue = new Map(listCharacterFatigue().map((f) => [f.characterId, f]));
   const wallets = new Map(listCharacterWallets().map((w) => [w.characterId, w.balance]));
+  const corporations = getEntityNames('corporation');
+  const alliances = getEntityNames('alliance');
+  const online = onlineByCharacter();
   const cloneMeta = getAllCloneMeta();
   const totalSp = getTotalSpByCharacter();
   const infomorphLevels = getActiveSkillLevels(INFOMORPH_SYNCHRONIZING_TYPE_ID);
@@ -655,6 +691,10 @@ export function buildRoster(): RosterEntry[] {
       training: trainingStatusFromQueue(queue, trainingNames),
       queueLength: queue.length,
       queueEndDate: queue.length > 0 ? (queue[queue.length - 1]!.finishDate ?? null) : null,
+      corporation:
+        character.corpId !== null ? (corporations.get(character.corpId) ?? null) : null,
+      alliance:
+        character.allianceId !== null ? (alliances.get(character.allianceId) ?? null) : null,
       systemName: system?.name ?? null,
       shipTypeName: loc?.shipTypeId != null ? (shipNames.get(loc.shipTypeId) ?? null) : null,
       jumpFatigue: fat ? { expireDate: fat.jumpFatigueExpireDate } : null,
@@ -667,6 +707,7 @@ export function buildRoster(): RosterEntry[] {
           }
         : null,
       walletBalance: wallets.get(character.id) ?? null,
+      online: online.get(character.id) ?? null,
     };
   });
 }

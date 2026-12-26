@@ -1,10 +1,16 @@
-import type { CharacterSyncStatus } from '@shared/types';
+import type { CharacterSyncStatus } from './types';
 
 /**
  * Which characters need to go through EVE SSO again, and what to do with each
  * sign-in the re-authorize run gets back. Pure, so the stepping rules are
  * unit-tested without a browser.
  */
+
+/** The part of a character's sync status the queue is decided on. */
+export type ReauthCandidate = Pick<
+  CharacterSyncStatus,
+  'characterId' | 'characterName' | 'state' | 'missingScopes' | 'authSource'
+>;
 
 export interface ReauthEntry {
   characterId: number;
@@ -23,7 +29,7 @@ export interface ReauthEntry {
  * bridge's window (Settings → ESI Bridge), and an SSO sign-in here would
  * quietly move them off the bridge.
  */
-export function reauthQueue(characters: readonly CharacterSyncStatus[]): ReauthEntry[] {
+export function reauthQueue(characters: readonly ReauthCandidate[]): ReauthEntry[] {
   const entries: ReauthEntry[] = [];
   for (const c of characters) {
     if (c.authSource === 'bridge') continue;

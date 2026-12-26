@@ -25,7 +25,7 @@ export function filterByTag<T extends { characterId: number }>(
   return entries.filter((e) => ids.has(e.characterId));
 }
 
-/** Tags a given character holds, in name order — handy for rendering capability chips. */
+/** Tags a given character holds, in the user's importance order — handy for rendering capability chips. */
 export function tagsForCharacter(tags: Tag[], characterId: number): Tag[] {
   return tags.filter((t) => t.characterIds.includes(characterId));
 }

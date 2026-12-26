@@ -1,7 +1,10 @@
-import type { RosterEntry } from '@shared/types';
+import type { EntityName, RosterEntry } from '@shared/types';
 import { summarizeQueue } from './groupView';
 
 export type TrainingFilter = 'all' | 'training' | 'idle';
+
+/** `unknown`: never checked, login expired, or no online scope. */
+export type OnlineFilter = 'all' | 'online' | 'offline' | 'unknown';
 
 /** 'all', 'unassigned', or a specific account id. */
 export type AccountFilter = 'all' | 'unassigned' | number;
@@ -10,13 +13,21 @@ export interface RosterFilters {
   search: string;
   account: AccountFilter;
   training: TrainingFilter;
+  online: OnlineFilter;
 }
 
-export const NO_ROSTER_FILTERS: RosterFilters = { search: '', account: 'all', training: 'all' };
+export const NO_ROSTER_FILTERS: RosterFilters = {
+  search: '',
+  account: 'all',
+  training: 'all',
+  online: 'all',
+};
 
 export type RosterSortKey =
   | 'name'
   | 'account'
+  | 'corporation'
+  | 'alliance'
   | 'tags'
   | 'location'
   | 'ship'
@@ -48,6 +59,8 @@ export type PlanProgressLookup = Map<number, Map<number, number>>;
  */
 export type RosterColumnKey =
   | 'account'
+  | 'corporation'
+  | 'alliance'
   | 'tags'
   | 'location'
   | 'ship'
@@ -62,6 +75,8 @@ export type RosterColumnKey =
 
 export const ROSTER_COLUMNS: { key: RosterColumnKey; label: string; numeric?: boolean }[] = [
   { key: 'account', label: 'Account' },
+  { key: 'corporation', label: 'Corporation' },
+  { key: 'alliance', label: 'Alliance' },
   { key: 'tags', label: 'Tags' },
   { key: 'location', label: 'Location' },
   { key: 'ship', label: 'Ship' },
@@ -80,6 +95,8 @@ export type ColumnVisibility = Record<RosterColumnKey, boolean>;
 /** Everything visible by default. */
 export const DEFAULT_COLUMN_VISIBILITY: ColumnVisibility = {
   account: true,
+  corporation: true,
+  alliance: true,
   tags: true,
   location: true,
   ship: true,
@@ -124,7 +141,8 @@ export function saveColumnVisibility(visibility: ColumnVisibility): void {
 }
 
 /**
- * Search matches character name, account label, the skill currently training,
+ * Search matches character name, account label, corporation and alliance
+ * (name or ticker), the skill currently training,
  * location, ship, and — given the same characterId → joined tag names lookup
  * {@link sortRoster} takes — capability tags, so "cyno" finds every character
  * tagged for it without touching the single-tag dropdown.
@@ -139,6 +157,10 @@ export function filterRoster(
     if (filters.training === 'training' && !entry.training.isTraining) return false;
     if (filters.training === 'idle' && entry.training.isTraining) return false;
 
+    if (filters.online === 'online' && entry.online !== true) return false;
+    if (filters.online === 'offline' && entry.online !== false) return false;
+    if (filters.online === 'unknown' && entry.online !== null) return false;
+
     if (filters.account === 'unassigned' && entry.character.accountId !== null) return false;
     if (typeof filters.account === 'number' && entry.character.accountId !== filters.account) {
       return false;
@@ -148,6 +170,8 @@ export function filterRoster(
       const haystack = [
         entry.character.name,
         entry.accountLabel ?? '',
+        entityText(entry.corporation),
+        entityText(entry.alliance),
         entry.training.currentSkillName ?? '',
         entry.systemName ?? '',
         entry.shipTypeName ?? '',
@@ -159,6 +183,11 @@ export function filterRoster(
     }
     return true;
   });
+}
+
+/** Name and ticker of a corp/alliance, for the search haystack. */
+function entityText(entity: EntityName | null): string {
+  return entity ? `${entity.name}\n${entity.ticker ?? ''}` : '';
 }
 
 /** Millis until the training queue finishes; idle characters sort past everyone. */
@@ -250,6 +279,15 @@ export function sortRoster(
         }
         cmp = (a.accountLabel ?? '').localeCompare(b.accountLabel ?? '');
         break;
+      case 'corporation':
+      case 'alliance': {
+        // Unresolved (or, for alliance, none) groups at the end regardless of direction.
+        const ae = sort.key === 'corporation' ? a.corporation : a.alliance;
+        const be = sort.key === 'corporation' ? b.corporation : b.alliance;
+        if ((ae === null) !== (be === null)) return ae === null ? 1 : -1;
+        cmp = (ae?.name ?? '').localeCompare(be?.name ?? '');
+        break;
+      }
       case 'tags': {
         // Untagged characters group at the end regardless of direction.
         const at = tagNames?.get(a.character.id) ?? '';
@@ -349,6 +387,8 @@ export interface RosterSummary {
   training: number;
   /** Characters with no active training — burning no SP. */
   idle: number;
+  /** Characters known to be logged in right now. */
+  online: number;
   totalSp: number;
   /** Combined ISK across characters that have synced a wallet balance. */
   totalWallet: number;
@@ -356,13 +396,22 @@ export interface RosterSummary {
 
 export function summarizeRoster(entries: RosterEntry[]): RosterSummary {
   let training = 0;
+  let online = 0;
   let totalSp = 0;
   let totalWallet = 0;
   for (const entry of entries) {
     if (entry.training.isTraining) training += 1;
+    if (entry.online === true) online += 1;
     totalSp += entry.totalSp;
     // Skip never-synced wallets so the total reflects only known balances.
     if (entry.walletBalance !== null) totalWallet += entry.walletBalance;
   }
-  return { total: entries.length, training, idle: entries.length - training, totalSp, totalWallet };
+  return {
+    total: entries.length,
+    training,
+    idle: entries.length - training,
+    online,
+    totalSp,
+    totalWallet,
+  };
 }

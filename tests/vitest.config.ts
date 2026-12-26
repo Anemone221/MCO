@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const root = import.meta.dirname;
+// This config lives in tests/; every path below is from the repo root.
+const root = resolve(import.meta.dirname, '..');
 
 export default defineConfig({
   resolve: {
@@ -11,6 +12,7 @@ export default defineConfig({
       '@renderer': resolve(root, 'src/renderer/src'),
     },
   },
+  root,
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
