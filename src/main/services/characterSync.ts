@@ -80,6 +80,7 @@ import {
   type QueueRow,
 } from '../db/repositories/skills';
 import { getSystems, getTypeNames } from '../db/repositories/sde';
+import { applyDetectedAccountStates } from './accountStatusService';
 import { applyTagRules } from './tagRuleService';
 import { pendingQueue } from '../skills/queue';
 import { resolveStructures } from './structureService';
@@ -179,6 +180,8 @@ const SYNC_TASKS: SyncTask[] = [
           finishLevel: q.finished_level,
           startDate: q.start_date ?? null,
           finishDate: q.finish_date ?? null,
+          trainingStartSp: q.training_start_sp ?? null,
+          levelEndSp: q.level_end_sp ?? null,
         })),
       );
     },
@@ -404,6 +407,13 @@ export async function syncCharacter(characterId: number): Promise<void> {
   }
 
   touchRefreshed(characterId);
+
+  // After the touch: detection only trusts characters synced recently.
+  try {
+    applyDetectedAccountStates();
+  } catch (err) {
+    console.warn(`Alpha/Omega detection failed after syncing character ${characterId}:`, err);
+  }
 }
 
 /** How far back the journal is read: 31-day months plus margin, comfortably covering "this month". */

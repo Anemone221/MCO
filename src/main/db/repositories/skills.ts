@@ -15,6 +15,10 @@ export interface QueueRow {
   finishLevel: number;
   startDate: string | null;
   finishDate: string | null;
+  /** SP in the skill at `startDate`; null when ESI omits it. */
+  trainingStartSp?: number | null;
+  /** SP in the skill once this level is done; null when ESI omits it. */
+  levelEndSp?: number | null;
 }
 
 /** Replace the full trained-skill set for a character in one transaction. */
@@ -38,13 +42,24 @@ export function replaceQueue(characterId: number, queue: QueueRow[]): void {
   const db = getDb();
   const del = db.prepare('DELETE FROM skill_queue WHERE character_id = ?');
   const ins = db.prepare(
-    `INSERT INTO skill_queue (character_id, position, skill_type_id, finish_level, start_date, finish_date)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO skill_queue
+       (character_id, position, skill_type_id, finish_level, start_date, finish_date,
+        training_start_sp, level_end_sp)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   db.transaction(() => {
     del.run(characterId);
     for (const q of queue) {
-      ins.run(characterId, q.position, q.skillTypeId, q.finishLevel, q.startDate, q.finishDate);
+      ins.run(
+        characterId,
+        q.position,
+        q.skillTypeId,
+        q.finishLevel,
+        q.startDate,
+        q.finishDate,
+        q.trainingStartSp ?? null,
+        q.levelEndSp ?? null,
+      );
     }
   })();
 }
@@ -55,22 +70,31 @@ interface QueueDbRow {
   finish_level: number;
   start_date: string | null;
   finish_date: string | null;
+  training_start_sp: number | null;
+  level_end_sp: number | null;
 }
 
-export function getQueue(characterId: number): QueueRow[] {
-  const rows = getDb()
-    .prepare(
-      `SELECT position, skill_type_id, finish_level, start_date, finish_date
-       FROM skill_queue WHERE character_id = ? ORDER BY position`,
-    )
-    .all(characterId) as QueueDbRow[];
-  return rows.map((r) => ({
+function toQueueRow(r: QueueDbRow): QueueRow {
+  return {
     position: r.position,
     skillTypeId: r.skill_type_id,
     finishLevel: r.finish_level,
     startDate: r.start_date,
     finishDate: r.finish_date,
-  }));
+    trainingStartSp: r.training_start_sp,
+    levelEndSp: r.level_end_sp,
+  };
+}
+
+export function getQueue(characterId: number): QueueRow[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT position, skill_type_id, finish_level, start_date, finish_date,
+              training_start_sp, level_end_sp
+       FROM skill_queue WHERE character_id = ? ORDER BY position`,
+    )
+    .all(characterId) as QueueDbRow[];
+  return rows.map(toQueueRow);
 }
 
 /**
@@ -81,20 +105,15 @@ export function getQueue(characterId: number): QueueRow[] {
 export function getAllQueues(): Map<number, QueueRow[]> {
   const rows = getDb()
     .prepare(
-      `SELECT character_id, position, skill_type_id, finish_level, start_date, finish_date
+      `SELECT character_id, position, skill_type_id, finish_level, start_date, finish_date,
+              training_start_sp, level_end_sp
        FROM skill_queue ORDER BY character_id, position`,
     )
     .all() as Array<QueueDbRow & { character_id: number }>;
   const map = new Map<number, QueueRow[]>();
   for (const r of rows) {
     const list = map.get(r.character_id) ?? [];
-    list.push({
-      position: r.position,
-      skillTypeId: r.skill_type_id,
-      finishLevel: r.finish_level,
-      startDate: r.start_date,
-      finishDate: r.finish_date,
-    });
+    list.push(toQueueRow(r));
     map.set(r.character_id, list);
   }
   return map;
@@ -228,6 +247,14 @@ export function getActiveSkillLevel(characterId: number, skillTypeId: number): n
     )
     .get(characterId, skillTypeId) as { active_level: number } | undefined;
   return row?.active_level ?? 0;
+}
+
+/** Characters with a skill whose active level is below its trained one: Alphas. */
+export function listCharactersWithReducedSkills(): Set<number> {
+  const rows = getDb()
+    .prepare('SELECT DISTINCT character_id FROM character_skills WHERE active_level < trained_level')
+    .all() as Array<{ character_id: number }>;
+  return new Set(rows.map((r) => r.character_id));
 }
 
 /** Active level of one skill for every character that has it injected. */

@@ -3,6 +3,7 @@ import type {
   BridgeAdoptResult,
   BridgeOverview,
   AccountBucket,
+  AccountListEntry,
   AppInfo,
   AppNotification,
   AttentionRow,
@@ -329,7 +330,7 @@ export interface McoApi {
     onSyncProgress: (callback: (progress: SyncProgress) => void) => () => void;
   };
   accounts: {
-    list: () => Promise<AccountBucket[]>;
+    list: () => Promise<AccountListEntry[]>;
     create: (label: string, color?: string | null) => Promise<AccountBucket>;
     rename: (accountId: number, label: string) => Promise<void>;
     setOmega: (accountId: number, isOmega: boolean) => Promise<void>;

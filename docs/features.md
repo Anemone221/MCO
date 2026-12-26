@@ -183,9 +183,23 @@ The single-character sheet, assembled by `services/characterDetail.ts`:
 CRUD for account buckets and character→account assignment. Accounts are manual: ESI
 never reveals which account a character belongs to. Assignment answers "which account
 is training what" — one character per account can train at a time, so an account whose
-characters are all idle is wasting training time. Each account has a user-maintained
-**Omega checkbox** (ESI can't reveal Omega status either); it drives the red idle
-warning on the character sheet's Training status square.
+characters are all idle is wasting training time. Each account has an **Omega
+checkbox**, which drives the red idle warning on the character sheet's Training status
+square.
+
+ESI doesn't state Omega status, so MCO infers it (`main/accounts/cloneState.ts`, pure;
+`services/accountStatusService.ts` feeds it and stores the result):
+
+- **Alpha** if a character has a skill whose *active* level is below its *trained* level.
+- **Alpha** if a character's skill queue trains at half the speed its attributes give
+  (SP to train ÷ time between the entry's dates); **Omega** if it trains at full speed.
+  Speeds in between (boosters, a remap mid-sync) decide nothing.
+- One Alpha character makes the whole account Alpha, whatever its siblings show.
+
+Only characters synced in the last 24 hours count. A detected state sets the checkbox
+and locks it, with the reason in its tooltip. With no evidence (say, every character
+idle and no capped skills) the last known value stays and the box is the user's to
+change. Detection runs after each character sync and on every account assignment.
 
 The table's **Training** column answers that question per account
 (`lib/accountsView.ts`, pure): "Training" (green, with `×n` when MCT has more than

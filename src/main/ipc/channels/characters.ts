@@ -1,11 +1,8 @@
 import type { BrowserWindow } from 'electron';
 import { IpcChannel } from '@shared/ipc';
 import { cancelLogin } from '../../auth/esi-oauth';
-import {
-  assignAccount,
-  assignAccountToCharacters,
-  removeCharacter,
-} from '../../db/repositories/characters';
+import { removeCharacter } from '../../db/repositories/characters';
+import { assignCharacterAccount, assignCharactersAccount } from '../../services/accountStatusService';
 import {
   buildRoster,
   setSyncProgressListener,
@@ -49,13 +46,13 @@ export function registerCharacterChannels(getWindow: () => BrowserWindow | null)
   handle(IpcChannel.charactersSync, (_event, id: number) => syncCharacter(id));
   handle(IpcChannel.charactersSyncAll, () => syncAllCharacters());
   handle(IpcChannel.charactersAssignAccount, (_event, id: number, accountId: number | null) =>
-    assignAccount(id, accountId),
+    assignCharacterAccount(id, accountId),
   );
   handle(IpcChannel.charactersSyncMany, (_event, ids: number[]) => syncCharacters(ids));
   handle(IpcChannel.charactersCheckOnline, (_event, ids: number[]) => checkOnlineNow(ids));
   handle(
     IpcChannel.charactersAssignAccounts,
-    (_event, ids: number[], accountId: number | null) => assignAccountToCharacters(ids, accountId),
+    (_event, ids: number[], accountId: number | null) => assignCharactersAccount(ids, accountId),
   );
   handle(IpcChannel.charactersDetail, (_event, id: number) => buildCharacterDetail(id));
 }
