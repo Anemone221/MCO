@@ -1144,7 +1144,8 @@ bell). Eight sections, plus the ESI activity panel:
   `CharacterContextMenu` names, group/tag/fit/plan names stay real (user-defined,
   the thing being demoed). Portraits render as deterministic colored blocks
   (`components/CharacterAvatar.tsx`).
-- **ESI Bridge** (`components/BridgePanel.tsx`, between Demo mode and ESI activity):
+- **ESI Bridge** (`components/BridgePanel.tsx`, between Demo mode and ESI activity;
+  collapsible, remembered in localStorage, with the connection chip always visible):
   connect to a local [ESI Bridge](esi.md#esi-bridge-esibridgets-esibridgeprotocolts-authbridgestorets-servicesbridgeservicets)
   by address, then work through a dense table of every character the bridge and MCO know:
   bridge account, whether MCO reads it via its own login or the bridge, the bridge

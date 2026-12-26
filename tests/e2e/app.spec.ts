@@ -704,6 +704,31 @@ test('"Run in background now" closes the window but keeps the app alive', async 
   await app.close();
 });
 
+test('collapses the ESI Bridge settings section and remembers it across restarts', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
+
+  const first = await launchApp(userDataDir);
+  const firstWindow = await first.firstWindow();
+  await firstWindow.getByRole('link', { name: 'Settings' }).click();
+  await expect(firstWindow.getByTestId('bridge-url')).toBeVisible();
+  await firstWindow.getByTestId('bridge-toggle').click();
+  await expect(firstWindow.getByTestId('bridge-url')).toBeHidden();
+  await expect(firstWindow.getByTestId('bridge-panel')).toContainText('Not set up');
+  await first.close();
+
+  const second = await launchApp(userDataDir);
+  const secondWindow = await second.firstWindow();
+  await secondWindow.getByRole('link', { name: 'Settings' }).click();
+  await expect(secondWindow.getByTestId('bridge-url')).toBeHidden();
+  if (process.env['MCO_SHOT']) {
+    await secondWindow.getByTestId('bridge-panel').scrollIntoViewIfNeeded();
+    await secondWindow.screenshot({ path: process.env['MCO_SHOT'] });
+  }
+  await secondWindow.getByTestId('bridge-toggle').click();
+  await expect(secondWindow.getByTestId('bridge-url')).toBeVisible();
+  await second.close();
+});
+
 test('shows an empty notification bell on a fresh profile', async () => {
   const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
   const app = await launchApp(userDataDir);

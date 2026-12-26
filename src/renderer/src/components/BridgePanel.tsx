@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { BridgeCharacterRow, BridgeGrantState, BridgeOverview } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
 import { useMcoData } from '../lib/useMcoData';
-import { LinkIcon } from './icons';
+import { ChevronIcon, LinkIcon } from './icons';
 
 /**
  * Settings → ESI Bridge. Connects MCO to a local ESI Bridge (a proxy holding
@@ -19,6 +19,23 @@ const DEFAULT_URL = 'http://localhost:8085';
 const BRIDGE_RELEASES_URL = 'https://github.com/BOS-Development/esi-bridge/releases';
 const POLL_MS = 3_000;
 const POLL_LIMIT_MS = 3 * 60_000;
+const COLLAPSED_KEY = 'mco-settings-bridge-collapsed';
+
+function loadCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function storeCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch {
+    // Persistence is best-effort; ignore quota/availability failures.
+  }
+}
 
 type Waiting =
   | { kind: 'permissions'; since: number }
@@ -55,6 +72,12 @@ export default function BridgePanel() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mapAccounts, setMapAccounts] = useState(true);
   const [filter, setFilter] = useState('');
+  const [collapsed, setCollapsed] = useState(loadCollapsed);
+
+  function toggleCollapsed(): void {
+    storeCollapsed(!collapsed);
+    setCollapsed(!collapsed);
+  }
 
   useEffect(() => {
     if (overview?.baseUrl) setUrl(overview.baseUrl);
@@ -230,8 +253,22 @@ export default function BridgePanel() {
   const connected = overview?.connection === 'connected';
 
   return (
-    <div className="settings-section" data-testid="bridge-panel">
+    <div
+      className={collapsed ? 'settings-section settings-section--collapsed' : 'settings-section'}
+      data-testid="bridge-panel"
+    >
       <h3>
+        <button
+          type="button"
+          className="collapse-toggle"
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ESI Bridge`}
+          title={collapsed ? 'Expand' : 'Collapse'}
+          onClick={toggleCollapsed}
+          data-testid="bridge-toggle"
+        >
+          <ChevronIcon open={!collapsed} size={14} />
+        </button>
         <LinkIcon size={15} />
         ESI Bridge
         {overview && connectionChip(overview)}
