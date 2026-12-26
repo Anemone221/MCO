@@ -12,8 +12,30 @@ export interface AccountBucket {
   id: number;
   label: string;
   color: string | null;
-  /** User-maintained: whether this account is Omega (an idle Omega wastes training time). */
+  /**
+   * Whether this account is Omega (an idle Omega wastes training time). Set from
+   * what a sync detects, or by the user where nothing gives it away.
+   */
   isOmega: boolean;
+}
+
+/**
+ * What gave an account's state away: a skill whose active level is below its
+ * trained one, or a skill queue training at half or at full speed.
+ */
+export type CloneStateReason = 'reduced-skills' | 'half-speed' | 'full-speed';
+
+/** An account's Alpha/Omega state as inferred from one of its characters. */
+export interface AccountDetection {
+  state: 'alpha' | 'omega';
+  reason: CloneStateReason;
+  characterId: number;
+  characterName: string;
+}
+
+export interface AccountListEntry extends AccountBucket {
+  /** Null when no character gives the state away; `isOmega` is then the stored flag. */
+  detection: AccountDetection | null;
 }
 
 export interface CharacterGroup {

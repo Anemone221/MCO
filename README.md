@@ -80,7 +80,8 @@ page.
 Account buckets and character→account assignment. ESI never reveals which account a
 character belongs to, so this mapping is yours to maintain — and it's what turns
 "character X is idle" into "**this account** is burning training time". Each account
-carries an Omega checkbox (also invisible to ESI) that drives the idle warnings: a
+carries an Omega checkbox, filled in for you when a character's skills or training
+speed give the account's Alpha/Omega state away, that drives the idle warnings: a
 **Training** column saying what each bucket is actually doing — training (with `×n` when
 MCT has more than one going), idle, or an amber **Nobody training** when an Omega
 account's characters are all idle — plus a call-out above the table and a warning
@@ -424,7 +425,8 @@ can trip over an electron-builder toolchain symlink error — see the fix in
 2. **Add your characters** from the Roster page. Each one opens an EVE SSO login in your
    browser; repeat per character. (Yes, 90 times — once.)
 3. **Create accounts** on the Accounts page and assign each character to one. This is what
-   makes "which account is idle" answerable. Tick Omega where it applies.
+   makes "which account is idle" answerable. Tick Omega where it applies
+   and MCO hasn't already detected it.
 4. **Paste a fit or two** on the Fits page, then use the bulk tag button on the "Can fly
    fully" section to tag everyone who qualifies — the fastest path to a fully tagged
    roster.

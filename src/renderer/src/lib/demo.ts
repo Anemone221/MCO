@@ -1,6 +1,6 @@
 import type {
   BridgeOverview,
-  AccountBucket,
+  AccountListEntry,
   AppInfo,
   AppNotification,
   AttentionRow,
@@ -334,8 +334,16 @@ export function demoCharacterDetail(detail: CharacterDetail): CharacterDetail {
   };
 }
 
-export function demoAccount(account: AccountBucket): AccountBucket {
-  return { ...account, label: demoAccountLabel(account.label) ?? account.label };
+export function demoAccount(account: AccountListEntry): AccountListEntry {
+  const { detection } = account;
+  return {
+    ...account,
+    label: demoAccountLabel(account.label) ?? account.label,
+    detection: detection && {
+      ...detection,
+      characterName: demoCharacterName(detection.characterId, detection.characterName),
+    },
+  };
 }
 
 export function demoGroup(group: CharacterGroup): CharacterGroup {

@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountBucket } from '@shared/types';
 import { errorMessage, mco } from '../lib/ipc';
-import { buildAccountRows, idleOmegaAccounts, type AccountRowView } from '../lib/accountsView';
+import {
+  buildAccountRows,
+  detectionText,
+  idleOmegaAccounts,
+  type AccountRowView,
+} from '../lib/accountsView';
 import { useMcoData } from '../lib/useMcoData';
 
 /**
@@ -72,15 +77,25 @@ function AccountRow({
         <TrainingCell row={row} />
       </td>
       <td>
-        <label className="omega-toggle">
+        <label
+          className="omega-toggle"
+          title={account.detection ? detectionText(account.detection) : undefined}
+        >
           <input
             type="checkbox"
             checked={account.isOmega}
-            disabled={busy}
+            // The next sync would put a detected state straight back.
+            disabled={busy || account.detection !== null}
             onChange={(e) => onSetOmega(e.target.checked)}
             data-testid={`account-omega-${account.id}`}
           />{' '}
           Omega
+          {account.detection && (
+            <span className="muted" data-testid={`account-detected-${account.id}`}>
+              {' '}
+              ({account.detection.state === 'alpha' ? 'Alpha detected' : 'detected'})
+            </span>
+          )}
         </label>
       </td>
       <td className="row-actions">
@@ -97,10 +112,13 @@ export default function Accounts() {
   const [busy, setBusy] = useState(false);
   const newAccountInput = useRef<HTMLInputElement>(null);
 
-  const { data, error, reload, setError } = useMcoData(async () => {
-    const [accounts, roster] = await Promise.all([mco.accounts.list(), mco.characters.roster()]);
-    return { accounts, roster };
-  });
+  const { data, error, reload, setError } = useMcoData(
+    async () => {
+      const [accounts, roster] = await Promise.all([mco.accounts.list(), mco.characters.roster()]);
+      return { accounts, roster };
+    },
+    { onCharactersChanged: ['sync'] },
+  );
   const { accounts = [], roster = [] } = data ?? {};
 
   const rows = useMemo(() => buildAccountRows(accounts, roster), [accounts, roster]);

@@ -1,15 +1,15 @@
 import { IpcChannel } from '@shared/ipc';
 import {
   createAccount,
-  listAccounts,
   removeAccount,
   renameAccount,
   setAccountOmega,
 } from '../../db/repositories/accounts';
+import { listAccountsWithDetection } from '../../services/accountStatusService';
 import { handle } from '../handle';
 
 export function registerAccountChannels(): void {
-  handle(IpcChannel.accountsList, () => listAccounts());
+  handle(IpcChannel.accountsList, () => listAccountsWithDetection());
   handle(IpcChannel.accountsCreate, (_event, label: string, color: string | null) =>
     createAccount(label, color),
   );

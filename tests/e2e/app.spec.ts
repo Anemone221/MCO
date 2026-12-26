@@ -57,6 +57,37 @@ test('creates an account that persists across restarts', async () => {
   await second.close();
 });
 
+test('locks an account to Alpha when a character shows it, and leaves the rest editable', async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
+
+  const first = await launchApp(userDataDir);
+  await first.firstWindow();
+  await first.close();
+  seedDatabase(
+    userDataDir,
+    `INSERT INTO accounts (id, label, is_omega) VALUES (1, 'Lapsed', 1), (2, 'Unknown', 0);
+     INSERT INTO characters (id, name, account_id, refreshed_at) VALUES
+       (90000001, 'Alpha Alice', 1, datetime('now')), (90000002, 'Quiet Bob', 2, datetime('now'));
+     INSERT INTO character_skills (character_id, skill_type_id, sp, trained_level, active_level)
+       VALUES (90000001, 3300, 256000, 5, 4), (90000002, 3300, 256000, 5, 5);`,
+  );
+
+  const app = await launchApp(userDataDir);
+  const window = await app.firstWindow();
+  await window.getByRole('link', { name: 'Accounts' }).click();
+
+  // The stored tick says Omega; the reduced skill says otherwise and wins.
+  await expect(window.getByTestId('account-detected-1')).toContainText('Alpha detected');
+  await expect(window.getByTestId('account-omega-1')).not.toBeChecked();
+  await expect(window.getByTestId('account-omega-1')).toBeDisabled();
+
+  await expect(window.getByTestId('account-detected-2')).toHaveCount(0);
+  await window.getByTestId('account-omega-2').click();
+  await expect(window.getByTestId('account-omega-2')).toBeChecked();
+
+  await app.close();
+});
+
 test('creates a usage group that persists across restarts', async () => {
   const userDataDir = await mkdtemp(join(tmpdir(), 'mco-e2e-'));
 

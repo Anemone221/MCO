@@ -28,6 +28,10 @@ export interface EsiSkillQueueItem {
   finished_level: number;
   start_date?: string;
   finish_date?: string;
+  /** SP in the skill when this entry starts training. */
+  training_start_sp?: number;
+  /** SP in the skill once `finished_level` is reached. */
+  level_end_sp?: number;
 }
 
 export interface EsiLocation {

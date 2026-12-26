@@ -998,6 +998,17 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE tags ADD COLUMN fit_id INTEGER REFERENCES fits(id) ON DELETE SET NULL;
     `,
   },
+  {
+    // What ESI says a queue entry trains from and to. Over the entry's dates
+    // that is its real training speed, which is halved on an Alpha account.
+    // Null on rows stored before this, until the character's next sync.
+    version: 49,
+    name: 'skill_queue_sp',
+    sql: `
+      ALTER TABLE skill_queue ADD COLUMN training_start_sp INTEGER;
+      ALTER TABLE skill_queue ADD COLUMN level_end_sp INTEGER;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountBucket, RosterEntry } from '@shared/types';
-import { buildAccountRows, idleOmegaAccounts } from '@renderer/lib/accountsView';
+import type { AccountListEntry, RosterEntry } from '@shared/types';
+import { buildAccountRows, detectionText, idleOmegaAccounts } from '@renderer/lib/accountsView';
 
-function account(id: number, label: string, isOmega = true): AccountBucket {
-  return { id, label, color: null, isOmega };
+function account(id: number, label: string, isOmega = true): AccountListEntry {
+  return { id, label, color: null, isOmega, detection: null };
 }
 
 function entry(id: number, accountId: number | null, isTraining = false): RosterEntry {
@@ -94,5 +94,17 @@ describe('idleOmegaAccounts', () => {
   it('returns nothing when every Omega account is training', () => {
     const rows = buildAccountRows([account(1, 'Main')], [entry(10, 1, true)]);
     expect(idleOmegaAccounts(rows)).toEqual([]);
+  });
+});
+
+describe('detectionText', () => {
+  it('names the character and what gave the account away', () => {
+    const from = { characterId: 1, characterName: 'Alice' };
+    expect(detectionText({ ...from, state: 'alpha', reason: 'half-speed' })).toBe(
+      'Alpha: Alice is training at half speed.',
+    );
+    expect(detectionText({ ...from, state: 'omega', reason: 'full-speed' })).toBe(
+      'Omega: Alice is training at full speed.',
+    );
   });
 });

@@ -86,3 +86,15 @@ export function getCharacterAttributesRow(characterId: number): CharacterAttribu
     .get(characterId) as AttributesDbRow | undefined;
   return row ? toRow(row) : null;
 }
+
+/** Every synced character's attributes, keyed by character id. */
+export function listCharacterAttributes(): Map<number, CharacterAttributesRow> {
+  const rows = getDb()
+    .prepare(
+      `SELECT character_id, intelligence, memory, charisma, perception, willpower,
+              bonus_remaps, last_remap_date, accrued_remap_cooldown_date, updated_at
+       FROM character_attributes`,
+    )
+    .all() as AttributesDbRow[];
+  return new Map(rows.map((r) => [r.character_id, toRow(r)]));
+}

@@ -1,8 +1,8 @@
-import type { AccountBucket, RosterEntry } from '@shared/types';
+import type { AccountDetection, AccountListEntry, RosterEntry } from '@shared/types';
 
 /** One row of the Accounts table: the bucket plus what its characters are doing. */
 export interface AccountRowView {
-  account: AccountBucket;
+  account: AccountListEntry;
   /** Characters assigned to this account. */
   characterCount: number;
   /** How many of them are training right now (more than one means MCT). */
@@ -21,7 +21,7 @@ export interface AccountRowView {
  * (the repository sorts them by label).
  */
 export function buildAccountRows(
-  accounts: AccountBucket[],
+  accounts: AccountListEntry[],
   roster: RosterEntry[],
 ): AccountRowView[] {
   const characterCounts = new Map<number, number>();
@@ -45,6 +45,18 @@ export function buildAccountRows(
       idleOmega: account.isOmega && characterCount > 0 && trainingCount === 0,
     };
   });
+}
+
+/** Why an account reads as Alpha or Omega, for the tooltip on its Status cell. */
+export function detectionText({ reason, characterName }: AccountDetection): string {
+  switch (reason) {
+    case 'reduced-skills':
+      return `Alpha: ${characterName} has skills active below their trained level.`;
+    case 'half-speed':
+      return `Alpha: ${characterName} is training at half speed.`;
+    case 'full-speed':
+      return `Omega: ${characterName} is training at full speed.`;
+  }
 }
 
 /** The idle Omega accounts, for the alert that names them. */

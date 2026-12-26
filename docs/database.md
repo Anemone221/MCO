@@ -94,14 +94,17 @@ The profile's version is shown in Settings → About.
 | 46 | character_mail | `character_mail` |
 | 47 | entity_names | `entity_names` |
 | 48 | tag_fit_rule | `tags.fit_id` |
+| 49 | skill_queue_sp | `skill_queue.training_start_sp/.level_end_sp` |
 
 ## Schema reference
 
 ### Identity & auth
 
 - **`accounts`** — user-created account buckets (`label`, `color`, `is_omega`). ESI
-  cannot reveal real account membership (or Omega status), so this is manual
-  bookkeeping; `is_omega` feeds the "Omega account training nobody" warning.
+  cannot reveal real account membership, so that is manual bookkeeping. `is_omega`
+  is the last known subscription state: written after a sync that detects one
+  (`services/accountStatusService.ts`), otherwise the user's own tick. It feeds the
+  "Omega account training nobody" warning.
 - **`characters`** — `id` is the EVE character id (primary key, not autoincrement).
   `account_id` → `accounts` (`ON DELETE SET NULL` — deleting an account never deletes
   characters). `refreshed_at` = last successful sync.
@@ -122,7 +125,8 @@ The profile's version is shown in Settings → About.
 
 - **`character_skills`** — (character, skill_type_id) → sp, trained_level, active_level.
   Fully replaced on each sync.
-- **`skill_queue`** — (character, position) → skill, finish_level, start/finish dates.
+- **`skill_queue`** — (character, position) → skill, finish_level, start/finish dates,
+  and the SP it trains from and to (`training_start_sp`, `level_end_sp`; null until resynced).
   Fully replaced on each sync. Position 0 with a future finish date = currently training.
 - **`character_location`** — one row per character: last-known solar system,
   station/structure (docked when either is set), current ship type + name, `updated_at`.
