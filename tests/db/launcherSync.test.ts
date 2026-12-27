@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureCharacter } from '@main/db/repositories/characters';
 import { addTagToCharacter, createTag, removeTag, setTagLauncherSync } from '@main/db/repositories/tags';
-import { openState, sealState } from '@main/launcher/stateCrypto';
+import { macStateKey, openState, sealState, type StateKey } from '@main/launcher/stateCrypto';
 import {
   launcherSyncStatus,
   setLauncherHost,
@@ -29,9 +29,13 @@ function syncedTag(name: string): number {
   return id;
 }
 
-describe('launcher sync', () => {
+const windowsKey: StateKey = { scheme: 'aes-256-gcm', key: randomBytes(32) };
+
+describe.each([
+  { os: 'Windows', key: windowsKey, promptsToUnlock: false },
+  { os: 'macOS', key: macStateKey('keychain-password'), promptsToUnlock: true },
+])('launcher sync on $os', ({ key, promptsToUnlock }) => {
   const profile = useFreshProfile();
-  const key = randomBytes(32);
   let running = false;
   /** Called at each running-check, to change the world mid-sync. */
   let onCheck: () => void = () => {};
@@ -48,17 +52,15 @@ describe('launcher sync', () => {
     onCheck = () => {};
     setLauncherHost({
       supported: true,
+      promptsToUnlock,
+      isLocked: () => false,
       dir: profile,
       isRunning: async () => {
         onCheck();
         return running;
       },
-      unwrapKey: async () => Buffer.from(key),
+      unlock: async () => ({ ...key, key: Buffer.from(key.key) }),
     });
-    writeFileSync(
-      join(profile(), 'Local State'),
-      JSON.stringify({ os_crypt: { encrypted_key: Buffer.from('DPAPIwrapped').toString('base64') } }),
-    );
     const user = {
       userId: 1,
       tokens: { refreshToken: SECRET },
@@ -145,7 +147,7 @@ describe('launcher sync', () => {
   });
 
   it('leaves an unreadable file alone, reports it, and does not retry until something changes', async () => {
-    writeFileSync(path(), sealState({ version: 1 }, { [SECRET]: true }, randomBytes(32)));
+    writeFileSync(path(), sealState({ version: 1 }, { [SECRET]: true }, { ...key, key: randomBytes(key.key.length) }));
     const before = readFileSync(path(), 'utf8');
     const status = await setLauncherSyncEnabled(true);
     expect(status.state).toBe('error');
@@ -155,6 +157,18 @@ describe('launcher sync', () => {
     onCheck = () => void checks++;
     await syncLauncherIfNeeded();
     expect(checks).toBe(0);
+  });
+
+  it('reacts to the launcher changing its file, unless unlocking could prompt', async () => {
+    syncedTag('Cyno');
+    await setLauncherSyncEnabled(true);
+    writeFileSync(path(), sealState({ version: 2 }, read(), key));
+    let checks = 0;
+    onCheck = () => void checks++;
+    await syncLauncherIfNeeded();
+    expect(checks > 0).toBe(!promptsToUnlock);
+    await syncLauncherNow();
+    expect(checks).toBeGreaterThan(0);
   });
 
   it('keeps only the last three backups', async () => {

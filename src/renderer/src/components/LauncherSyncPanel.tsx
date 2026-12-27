@@ -48,7 +48,12 @@ export default function LauncherSyncPanel() {
         "To change launch groups, MCO has to unlock and rewrite the EVE launcher's saved data, " +
           "which also holds your accounts' sign-in tokens. MCO changes only the groups, keeps none " +
           'of the sign-in data, and backs the file up first. This is not an official CCP feature, ' +
-          'and if a write goes wrong you may have to sign in to your accounts again.',
+          'and if a write goes wrong you may have to sign in to your accounts again.' +
+          (status?.promptsToUnlock
+            ? ' macOS will ask for your permission to use "EVE Online Safe Storage" from your ' +
+              'Keychain. "Allow" covers one sync; "Always Allow" stops the question, but also lets ' +
+              "other programs you run read the launcher's key through the same macOS tool."
+            : ''),
         'Turn on',
       ))
     ) {
@@ -71,9 +76,15 @@ export default function LauncherSyncPanel() {
       <p className="muted">
         Keeps a launch group in the EVE launcher for each tag you pick on the Tags page. Only
         characters already in the launcher are included, and groups you made yourself are left
-        alone. Changes are applied while the launcher is closed, so quit it (tray icon included) to
-        pick them up.
+        alone. Changes are applied while the launcher is closed, so quit it fully (closing its window
+        is not enough) to pick them up.
       </p>
+      {status?.promptsToUnlock && (
+        <p className="muted">
+          macOS may ask for Keychain access at each sync, so MCO syncs on its own only when your
+          tags change. After adding characters to the launcher, press Sync now.
+        </p>
+      )}
       <label className="muted">
         <input
           type="checkbox"

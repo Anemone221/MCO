@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +12,8 @@ import {
   applyTagsToLaunchGroups,
   type TagForLauncher,
 } from '../launcher/launchGroups';
-import { openState, sealState, unwrapKey, wrappedKeyFrom } from '../launcher/stateCrypto';
+import { hostFor, type LauncherHost } from '../launcher/host';
+import { openState, sealState } from '../launcher/stateCrypto';
 
 /**
  * Keeps the EVE launcher's launch groups in step with MCO's tags. Opt-in twice:
@@ -36,44 +36,15 @@ const LAST_SYNC_KEY = 'launcher.lastSync';
 const BACKUPS_KEPT = 3;
 const BACKUP_NAME = /^state\.json\.mco-\d+\.bak$/;
 
-/** The parts that touch Windows, replaceable in tests. */
-export interface LauncherHost {
-  supported: boolean;
-  dir: () => string;
-  isRunning: (dir: string) => Promise<boolean>;
-  unwrapKey: (wrapped: Buffer) => Promise<Buffer>;
-}
-
-/**
- * Chromium holds `lockfile` open with delete-on-close for as long as the
- * launcher lives (its tray icon included), which makes it a free check. The
- * process list confirms it, and an unreadable one counts as running.
- */
-async function launcherIsRunning(dir: string): Promise<boolean> {
-  if (existsSync(join(dir, 'lockfile'))) return true;
-  return new Promise((resolve) => {
-    execFile(
-      'tasklist.exe',
-      ['/FI', 'IMAGENAME eq eve-online.exe', '/FO', 'CSV', '/NH'],
-      { windowsHide: true, timeout: 15_000 },
-      (err, stdout) => resolve(err !== null || stdout.toLowerCase().includes('eve-online.exe')),
-    );
-  });
-}
-
-const windowsHost: LauncherHost = {
-  supported: process.platform === 'win32',
-  dir: () => join(app.getPath('appData'), 'EVE Online'),
-  isRunning: launcherIsRunning,
-  unwrapKey,
-};
-
-let host = windowsHost;
+const platformHost = hostFor(process.platform);
+let host = platformHost;
 
 export function setLauncherHost(next: LauncherHost | null): void {
-  host = next ?? windowsHost;
+  host = next ?? platformHost;
   failure = null;
 }
+
+const launcherDir = (): string => host.dir(app.getPath('appData'));
 
 interface LastSync {
   at: string;
@@ -114,10 +85,10 @@ function fileStamp(path: string): string {
   return stat ? `${stat.mtimeMs}:${stat.size}` : 'missing';
 }
 
-const statePath = (): string => join(host.dir(), 'state.json');
+const statePath = (): string => join(launcherDir(), 'state.json');
 
 function backUp(path: string): void {
-  const dir = host.dir();
+  const dir = launcherDir();
   copyFileSync(path, `${path}.mco-${Date.now()}.bak`);
   const old = readdirSync(dir)
     .filter((name) => BACKUP_NAME.test(name))
@@ -128,7 +99,7 @@ function backUp(path: string): void {
 
 /** One attempt. Resolves without writing when the launcher is open. */
 async function sync(): Promise<void> {
-  const dir = host.dir();
+  const dir = launcherDir();
   const path = statePath();
   if (!existsSync(path)) throw new LauncherFormatError('its state.json was not found');
   if (await host.isRunning(dir)) return;
@@ -136,7 +107,7 @@ async function sync(): Promise<void> {
   const tags = currentTags();
   const original = readFileSync(path, 'utf8');
   const stamp = fileStamp(path);
-  const key = await host.unwrapKey(wrappedKeyFrom(readFileSync(join(dir, 'Local State'), 'utf8')));
+  const key = await host.unlock(dir);
   try {
     const { file, state } = openState(original, key);
     const result = applyTagsToLaunchGroups(state, tags);
@@ -145,7 +116,7 @@ async function sync(): Promise<void> {
       openState(next, key); // never replace the launcher's logins with something unreadable
       const temp = `${path}.mco-tmp`;
       try {
-        writeFileSync(temp, next, 'utf8');
+        writeFileSync(temp, next, { encoding: 'utf8', mode: statSync(path).mode });
         // The launcher may have started since the first check; if so, leave it be.
         if ((await host.isRunning(dir)) || fileStamp(path) !== stamp) return;
         backUp(path);
@@ -168,7 +139,7 @@ async function sync(): Promise<void> {
       console.log(`[launcher] synced ${result.groups} launch group(s) from tags`);
     }
   } finally {
-    key.fill(0);
+    key.key.fill(0);
   }
 }
 
@@ -193,12 +164,14 @@ function runSync(): Promise<void> {
 export async function syncLauncherIfNeeded(): Promise<void> {
   if (!host.supported || !getFlag(ENABLED_KEY)) return;
   const path = statePath();
-  if (!existsSync(path) || existsSync(join(host.dir(), 'lockfile'))) return;
+  if (!existsSync(path) || host.isLocked(launcherDir())) return;
   const tags = hashTags(currentTags());
   const file = fileStamp(path);
-  if (failure?.tags === tags && failure.file === file) return;
-  const last = readLastSync();
-  if (last?.tags === tags && last.file === file) return;
+  // Every launcher run changes its file. Where unlocking can raise a password dialog, that alone
+  // is no reason to sync: only tag changes are, and "Sync now".
+  const isCurrent = (seen: { tags: string; file: string } | null): boolean =>
+    seen?.tags === tags && (host.promptsToUnlock || seen.file === file);
+  if (isCurrent(failure) || isCurrent(readLastSync())) return;
   await runSync();
 }
 
@@ -209,6 +182,7 @@ export async function launcherSyncStatus(): Promise<LauncherSyncStatus> {
   const tags = currentTags();
   const status: LauncherSyncStatus = {
     supported: host.supported,
+    promptsToUnlock: host.promptsToUnlock,
     installed,
     enabled,
     automatic: dbMode() === 'prod',
@@ -225,14 +199,14 @@ export async function launcherSyncStatus(): Promise<LauncherSyncStatus> {
   if (!installed || !enabled) return status;
   if (failure) return { ...status, state: 'error', error: failure.message };
   if (last?.tags === hashTags(tags)) return { ...status, state: 'synced' };
-  const running = await host.isRunning(host.dir());
+  const running = await host.isRunning(launcherDir());
   return { ...status, state: running ? 'waiting-for-launcher' : 'pending' };
 }
 
 /** Turning this off leaves the launch groups as they are. */
 export async function setLauncherSyncEnabled(enabled: boolean): Promise<LauncherSyncStatus> {
   if (enabled && !host.supported) {
-    throw new UserFacingError('Launcher sync is only available on Windows.');
+    throw new UserFacingError('Launcher sync is only available on Windows and macOS.');
   }
   setFlag(ENABLED_KEY, enabled);
   failure = null;
@@ -243,8 +217,8 @@ export async function setLauncherSyncEnabled(enabled: boolean): Promise<Launcher
 /** Sync now, whatever the poll thinks. */
 export async function syncLauncherNow(): Promise<LauncherSyncStatus> {
   if (!getFlag(ENABLED_KEY)) throw new UserFacingError('Turn on launcher sync first.');
-  if (await host.isRunning(host.dir())) {
-    throw new UserFacingError('Quit the EVE launcher first, including its tray icon.');
+  if (await host.isRunning(launcherDir())) {
+    throw new UserFacingError('Quit the EVE launcher first. Closing its window is not enough.');
   }
   await runSync();
   return launcherSyncStatus();

@@ -327,18 +327,23 @@ dialog stays open after saving to report how many characters were newly tagged.
 ### Launcher groups
 
 Opt-in twice, both off by default: the sync as a whole in Settings, and each tag with
-**Sync to launch group** on its card (`tags.launcher_sync`; the checkbox is hidden off
-Windows). `services/launcherSync.ts` mirrors the picked tags into launch groups in the
-EVE launcher (`%APPDATA%\EVE Online\state.json`):
+**Sync to launch group** on its card (`tags.launcher_sync`; the checkbox is hidden on
+Linux). `services/launcherSync.ts` mirrors the picked tags into launch groups in the
+EVE launcher (`state.json` in `%APPDATA%\EVE Online`, or `~/Library/Application Support/EVE Online`
+on macOS). What differs by OS is behind `LauncherHost` (`launcher/host.ts`):
 
 - **The file holds logins.** The launcher encrypts it with Electron `safeStorage`, and it
   contains every account's sign-in tokens beside the groups. `launcher/stateCrypto.ts`
-  unlocks it with Windows DPAPI for the length of one sync. Never log, cache or quote any
-  of its contents, and send no part of it anywhere.
+  unlocks it for the length of one sync, with Windows DPAPI or the macOS Keychain.
+  Never log, cache or quote any of its contents, and send no part of it anywhere.
 - **Only while the launcher is closed.** A running launcher keeps this state in memory and
   would overwrite the change. A 10-second poll compares a hash of the tags and the file's
   timestamp with the last sync, so any tag change (by hand, by skill rule, rename, delete)
   is picked up without the tag code knowing about the launcher.
+- **macOS asks before unlocking.** The key comes from the Keychain item "EVE Online Safe
+  Storage" through `/usr/bin/security`, which can show a permission dialog each time. The
+  launcher changes its file on every run, so there (`promptsToUnlock`) the poll reacts only
+  to tag changes; characters newly added to the launcher wait for the next one or "Sync now".
 - **Only characters already in the launcher**, one per account per group (a launcher
   limit). When a tag covers several on one account, the one already in the group stays,
   otherwise the first in the launcher's order; Settings shows how many were left out.
@@ -353,7 +358,8 @@ EVE launcher (`%APPDATA%\EVE Online\state.json`):
   real profile over the launcher's groups.
 
 The format was read from launcher 1.17.14 and is not documented by CCP, so a launcher
-update can break it.
+update can break it. The macOS side follows Chromium's and Electron's source for the versions that
+launcher ships with, and has not yet been tried against a real macOS launcher.
 
 ## Location (`/location`, `pages/Location.tsx`)
 

@@ -90,8 +90,10 @@ export interface TagSkillRule {
 
 /** Where the tag → EVE launcher launch-group sync stands. */
 export interface LauncherSyncStatus {
-  /** False off Windows, where the feature does not exist. */
+  /** False on Linux, where the feature does not exist. */
   supported: boolean;
+  /** macOS: a sync may show a Keychain dialog, so only tag changes and "Sync now" start one. */
+  promptsToUnlock: boolean;
   /** Whether the launcher's data was found on this computer. */
   installed: boolean;
   enabled: boolean;

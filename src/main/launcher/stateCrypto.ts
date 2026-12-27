@@ -1,12 +1,18 @@
 import { execFile } from 'node:child_process';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { LauncherFormatError } from './launchGroups';
 
 /**
  * Reads and writes the EVE launcher's `state.json`, which it encrypts with
- * Electron's `safeStorage`: "v10" + 12-byte nonce + AES-256-GCM + 16-byte tag,
- * under a key kept DPAPI-wrapped in the launcher's `Local State`. MCO's own
- * `safeStorage` holds a different key, so it cannot be used here.
+ * Electron's `safeStorage`. MCO's own `safeStorage` holds a different key, so
+ * it cannot be used here. Both formats start with "v10":
+ *
+ * - Windows: 12-byte nonce + AES-256-GCM + 16-byte tag, under a key kept
+ *   DPAPI-wrapped in the launcher's `Local State`.
+ * - macOS: AES-128-CBC with a fixed IV, under a key derived from a password in
+ *   the login Keychain. Nothing authenticates it, so the checks after decrypting
+ *   (padding, strict UTF-8, JSON) are what catch a wrong key or a damaged file.
+ *   Constants: Chromium's `os_crypt/async/browser/keychain_key_provider.mm`.
  *
  * The plaintext contains every launcher account's sign-in tokens. Nothing in
  * this file may log it, cache it, or put any of it in an error message —
@@ -17,6 +23,13 @@ const VERSION = Buffer.from('v10');
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const DPAPI_PREFIX = 'DPAPI';
+const CBC_IV = Buffer.alloc(16, ' ');
+
+/** The launcher's key and the cipher its operating system uses it with. */
+export interface StateKey {
+  scheme: 'aes-256-gcm' | 'aes-128-cbc';
+  key: Buffer;
+}
 
 export type JsonObject = Record<string, unknown>;
 
@@ -44,25 +57,46 @@ export function wrappedKeyFrom(localState: string): Buffer {
   return raw.subarray(DPAPI_PREFIX.length);
 }
 
+/** The macOS key, from the password `safeStorage` keeps in the Keychain. */
+export function macStateKey(password: string): StateKey {
+  return { scheme: 'aes-128-cbc', key: pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1') };
+}
+
+function decrypt(body: Buffer, { scheme, key }: StateKey): Buffer {
+  if (scheme === 'aes-128-cbc') {
+    const decipher = createDecipheriv(scheme, key, CBC_IV);
+    return Buffer.concat([decipher.update(body), decipher.final()]);
+  }
+  const decipher = createDecipheriv(scheme, key, body.subarray(0, NONCE_BYTES), {
+    authTagLength: TAG_BYTES,
+  });
+  decipher.setAuthTag(body.subarray(-TAG_BYTES));
+  return Buffer.concat([decipher.update(body.subarray(NONCE_BYTES, -TAG_BYTES)), decipher.final()]);
+}
+
+function encrypt(plain: string, { scheme, key }: StateKey): Buffer {
+  if (scheme === 'aes-128-cbc') {
+    const cipher = createCipheriv(scheme, key, CBC_IV);
+    return Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  }
+  const nonce = randomBytes(NONCE_BYTES);
+  const cipher = createCipheriv(scheme, key, nonce);
+  return Buffer.concat([nonce, cipher.update(plain, 'utf8'), cipher.final(), cipher.getAuthTag()]);
+}
+
 /** Decrypt the state blob; `file` is the whole of `state.json`, kept so other keys survive a rewrite. */
-export function openState(stateJson: string, key: Buffer): { file: JsonObject; state: JsonObject } {
+export function openState(stateJson: string, key: StateKey): { file: JsonObject; state: JsonObject } {
   const file = parseObject(stateJson, 'state.json');
   const blob = Buffer.from(typeof file['state'] === 'string' ? file['state'] : '', 'base64');
-  if (
-    blob.length < VERSION.length + NONCE_BYTES + TAG_BYTES ||
-    !blob.subarray(0, VERSION.length).equals(VERSION)
-  ) {
+  if (!blob.subarray(0, VERSION.length).equals(VERSION)) {
     throw new LauncherFormatError('state.json is not encrypted the way this version of MCO expects');
   }
-  const bodyStart = VERSION.length + NONCE_BYTES;
   let plain: string;
   try {
-    const decipher = createDecipheriv('aes-256-gcm', key, blob.subarray(VERSION.length, bodyStart));
-    decipher.setAuthTag(blob.subarray(-TAG_BYTES));
-    plain = Buffer.concat([
-      decipher.update(blob.subarray(bodyStart, -TAG_BYTES)),
-      decipher.final(),
-    ]).toString('utf8');
+    // `fatal`: damaged text must stop the sync, not be written back with replacement characters.
+    plain = new TextDecoder('utf-8', { fatal: true }).decode(
+      decrypt(blob.subarray(VERSION.length), key),
+    );
   } catch {
     throw new LauncherFormatError('state.json could not be decrypted');
   }
@@ -70,11 +104,8 @@ export function openState(stateJson: string, key: Buffer): { file: JsonObject; s
 }
 
 /** The new contents of `state.json`, laid out as the launcher writes it. */
-export function sealState(file: JsonObject, state: JsonObject, key: Buffer): string {
-  const nonce = randomBytes(NONCE_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, nonce);
-  const body = Buffer.concat([cipher.update(JSON.stringify(state), 'utf8'), cipher.final()]);
-  const blob = Buffer.concat([VERSION, nonce, body, cipher.getAuthTag()]);
+export function sealState(file: JsonObject, state: JsonObject, key: StateKey): string {
+  const blob = Buffer.concat([VERSION, encrypt(JSON.stringify(state), key)]);
   return JSON.stringify({ ...file, state: blob.toString('base64') }, null, '\t');
 }
 

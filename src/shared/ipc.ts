@@ -671,7 +671,7 @@ export interface McoApi {
     /** Delete MCO's own SSO login for bridge characters; resolves to how many were removed. */
     forgetSsoLogins: (characterIds: number[]) => Promise<number>;
   };
-  /** Mirrors the tags picked for it into the EVE launcher's launch groups (Windows, opt-in). */
+  /** Mirrors the tags picked for it into the EVE launcher's launch groups (Windows and macOS, opt-in). */
   launcher: {
     status: () => Promise<LauncherSyncStatus>;
     /** Turning it on syncs at once if the launcher is closed; turning it off leaves the groups. */
