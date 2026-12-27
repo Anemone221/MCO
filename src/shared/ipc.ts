@@ -18,6 +18,7 @@ import type {
   FitAnalysis,
   GroupDetail,
   GroupSkillComparison,
+  LauncherSyncStatus,
   LocationEntry,
   LoginResult,
   MercenaryBoard,
@@ -99,6 +100,7 @@ export const IpcChannel = {
   tagsSetSkillRules: 'tags:setSkillRules',
   tagsSetFitRule: 'tags:setFitRule',
   tagsReorder: 'tags:reorder',
+  tagsSetLauncherSync: 'tags:setLauncherSync',
   sdeStatus: 'sde:status',
   sdeImport: 'sde:import',
   sdeCheckUpdate: 'sde:checkUpdate',
@@ -182,6 +184,9 @@ export const IpcChannel = {
   bridgeUseBridge: 'bridge:useBridge',
   bridgeUseSso: 'bridge:useSso',
   bridgeForgetSsoLogins: 'bridge:forgetSsoLogins',
+  launcherStatus: 'launcher:status',
+  launcherSetEnabled: 'launcher:setEnabled',
+  launcherSyncNow: 'launcher:syncNow',
 } as const;
 
 /** Any declared channel name — what the main/preload wrappers key on. */
@@ -394,6 +399,8 @@ export interface McoApi {
     setFitRule: (tagId: number, fitId: number | null) => Promise<number>;
     /** Set the tag order, most important first; every tag list and chip row follows it. */
     reorder: (tagIds: number[]) => Promise<void>;
+    /** Pick whether the EVE launcher sync gives this tag a launch group. */
+    setLauncherSync: (tagId: number, enabled: boolean) => Promise<void>;
   };
   sde: {
     status: () => Promise<SdeStatus>;
@@ -663,5 +670,13 @@ export interface McoApi {
     useSso: (characterIds: number[]) => Promise<{ switched: number; noLogin: number }>;
     /** Delete MCO's own SSO login for bridge characters; resolves to how many were removed. */
     forgetSsoLogins: (characterIds: number[]) => Promise<number>;
+  };
+  /** Mirrors the tags picked for it into the EVE launcher's launch groups (Windows and macOS, opt-in). */
+  launcher: {
+    status: () => Promise<LauncherSyncStatus>;
+    /** Turning it on syncs at once if the launcher is closed; turning it off leaves the groups. */
+    setEnabled: (enabled: boolean) => Promise<LauncherSyncStatus>;
+    /** Rejects while the launcher is running. */
+    syncNow: () => Promise<LauncherSyncStatus>;
   };
 }

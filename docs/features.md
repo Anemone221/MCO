@@ -324,6 +324,43 @@ already handed out. The card itself only says **Auto: Skills / Fit / No** (the s
 or the fit are its tooltip), so every tag card stays the same height however many rules it has; the
 dialog stays open after saving to report how many characters were newly tagged.
 
+### Launcher groups
+
+Opt-in twice, both off by default: the sync as a whole in Settings, and each tag with
+**Sync to launch group** on its card (`tags.launcher_sync`; the checkbox is hidden on
+Linux). `services/launcherSync.ts` mirrors the picked tags into launch groups in the
+EVE launcher (`state.json` in `%APPDATA%\EVE Online`, or `~/Library/Application Support/EVE Online`
+on macOS). What differs by OS is behind `LauncherHost` (`launcher/host.ts`):
+
+- **The file holds logins.** The launcher encrypts it with Electron `safeStorage`, and it
+  contains every account's sign-in tokens beside the groups. `launcher/stateCrypto.ts`
+  unlocks it for the length of one sync, with Windows DPAPI or the macOS Keychain.
+  Never log, cache or quote any of its contents, and send no part of it anywhere.
+- **Only while the launcher is closed.** A running launcher keeps this state in memory and
+  would overwrite the change. A 10-second poll compares a hash of the tags and the file's
+  timestamp with the last sync, so any tag change (by hand, by skill rule, rename, delete)
+  is picked up without the tag code knowing about the launcher.
+- **macOS asks before unlocking.** The key comes from the Keychain item "EVE Online Safe
+  Storage" through `/usr/bin/security`, which can show a permission dialog each time. The
+  launcher changes its file on every run, so there (`promptsToUnlock`) the poll reacts only
+  to tag changes; characters newly added to the launcher wait for the next one or "Sync now".
+- **Only characters already in the launcher**, one per account per group (a launcher
+  limit). When a tag covers several on one account, the one already in the group stays,
+  otherwise the first in the launcher's order; Settings shows how many were left out.
+- **Only MCO's groups.** They carry the id `mco-tag-<tagId>`; anything else is untouched,
+  even with the same name. A tag with nobody to place has no group. Unticking a tag
+  removes its group at the next sync; turning the whole sync off leaves the groups in the
+  launcher.
+- **Safety.** The new file is decrypted again before it replaces the old one (temp file +
+  rename), the last three originals are kept beside it as `state.json.mco-<time>.bak`, and
+  an unfamiliar format (`LauncherFormatError`) stops the sync without writing.
+- **Dev database**: no automatic sync, only "Sync now", so a stale copy cannot fight the
+  real profile over the launcher's groups.
+
+The format was read from launcher 1.17.14 and is not documented by CCP, so a launcher
+update can break it. The macOS side follows Chromium's and Electron's source for the versions that
+launcher ships with, and has not yet been tried against a real macOS launcher.
+
 ## Location (`/location`, `pages/Location.tsx`)
 
 Where everyone is: system (with security color-coded high/low/null), region,
@@ -1155,6 +1192,9 @@ bell). Eight sections, plus the ESI activity panel:
   *Delete MCO logins…* (confirmed; leaves the bridge as the only place the keys live).
   Quick selects: unapproved, and approved-but-not-on-bridge. Names are scrubbed in demo
   mode.
+- **EVE launcher groups** (`components/LauncherSyncPanel.tsx`, Windows only, off by
+  default): keeps a launch group in the EVE launcher for each tag picked on the Tags page — see
+  [Launcher groups](#launcher-groups).
 - **ESI activity** (`components/EsiActivityPanel.tsx`, between Demo mode and Logs):
   the live request counters and recent noteworthy events — see
   [esi.md](esi.md#esi-diagnostics-log-esiesilogts).

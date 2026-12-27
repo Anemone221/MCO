@@ -998,6 +998,15 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE tags ADD COLUMN fit_id INTEGER REFERENCES fits(id) ON DELETE SET NULL;
     `,
   },
+  {
+    // Which tags the EVE launcher sync mirrors into launch groups. Off until the
+    // user picks a tag: most tags are for use inside MCO only.
+    version: 49,
+    name: 'tag_launcher_sync',
+    sql: `
+      ALTER TABLE tags ADD COLUMN launcher_sync INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -11,6 +11,7 @@ import {
   renameTag,
   reorderTags,
   setTagColor,
+  setTagLauncherSync,
   setTagSkillRules,
 } from '../../db/repositories/tags';
 import { setTagFitRule } from '../../services/tagRuleService';
@@ -45,4 +46,7 @@ export function registerTagChannels(): void {
     setTagFitRule(tagId, fitId),
   );
   handle(IpcChannel.tagsReorder, (_event, tagIds: number[]) => reorderTags(tagIds));
+  handle(IpcChannel.tagsSetLauncherSync, (_event, tagId: number, enabled: boolean) =>
+    setTagLauncherSync(tagId, enabled),
+  );
 }

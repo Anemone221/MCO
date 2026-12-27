@@ -94,6 +94,7 @@ The profile's version is shown in Settings → About.
 | 46 | character_mail | `character_mail` |
 | 47 | entity_names | `entity_names` |
 | 48 | tag_fit_rule | `tags.fit_id` |
+| 49 | tag_launcher_sync | `tags.launcher_sync` |
 
 ## Schema reference
 
@@ -266,7 +267,8 @@ Sync writes use a replace-all-rows-in-a-transaction pattern (`replaceSkills`,
   `tags.fit_id` (v48, `REFERENCES fits ON DELETE SET NULL`) hands the tag out by a fit
   instead of skill rules: see `tag_skill_rules` below.
   See the Organization model section of [CLAUDE.md](../CLAUDE.md#organization-model) for
-  why groups and tags are deliberately separate concepts.
+  why groups and tags are deliberately separate concepts. `launcher_sync` (default 0)
+  picks the tags mirrored into EVE launcher launch groups.
 - **`tag_skill_rules`** — `(tag_id, skill_type_id, min_level 1..5, rule_group)`: a
   tag's auto-assign rules. Rules sharing a `rule_group` are alternatives (any one met
   satisfies the group); every group must be met. A character meeting every group of a

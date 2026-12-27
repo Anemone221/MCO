@@ -9,13 +9,14 @@ interface TagRow {
 
 interface TagListRow extends TagRow {
   fit_id: number | null;
+  launcher_sync: number;
 }
 
 /** Every tag (capability) with the character ids that have it attached and its auto-assign rules. */
 export function listTags(): Tag[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT id, name, color, fit_id FROM tags ORDER BY sort_order, name')
+    .prepare('SELECT id, name, color, fit_id, launcher_sync FROM tags ORDER BY sort_order, name')
     .all() as TagListRow[];
 
   const memberRows = db
@@ -49,6 +50,7 @@ export function listTags(): Tag[] {
     characterIds: membersByTag.get(row.id) ?? [],
     skillRules: rulesByTag.get(row.id) ?? [],
     fitId: row.fit_id,
+    launcherSync: row.launcher_sync === 1,
   }));
 }
 
@@ -89,7 +91,15 @@ export function createTag(name: string, color: string | null = null): Tag {
        VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tags))`,
     )
     .run(name, color);
-  return { id: Number(info.lastInsertRowid), name, color, characterIds: [], skillRules: [], fitId: null };
+  return {
+    id: Number(info.lastInsertRowid),
+    name,
+    color,
+    characterIds: [],
+    skillRules: [],
+    fitId: null,
+    launcherSync: false,
+  };
 }
 
 /**
@@ -118,6 +128,11 @@ export function renameTag(id: number, name: string): void {
 
 export function setTagColor(id: number, color: string | null): void {
   getDb().prepare('UPDATE tags SET color = ? WHERE id = ?').run(color, id);
+}
+
+/** Whether this tag gets a launch group in the EVE launcher (see services/launcherSync.ts). */
+export function setTagLauncherSync(id: number, enabled: boolean): void {
+  getDb().prepare('UPDATE tags SET launcher_sync = ? WHERE id = ?').run(enabled ? 1 : 0, id);
 }
 
 export function removeTag(id: number): void {

@@ -8,7 +8,7 @@ import {
 } from '@renderer/lib/tags';
 
 function tag(id: number, name: string, characterIds: number[]): Tag {
-  return { id, name, color: null, characterIds, skillRules: [], fitId: null };
+  return { id, name, color: null, characterIds, skillRules: [], fitId: null, launcherSync: false };
 }
 
 const TAGS: Tag[] = [

@@ -1466,6 +1466,7 @@ details.clone-block > p {
 
 /* Tags page: a tag's auto-assign skill rules, one compact row each. */
 .tag-auto {
+  display: block;
   margin: 0.4rem 0 0;
 }
 

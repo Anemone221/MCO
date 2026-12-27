@@ -71,6 +71,8 @@ export interface Tag {
    * either skill rules or a fit, never both. Null when not set.
    */
   fitId: number | null;
+  /** Mirrored into an EVE launcher launch group while launcher sync is on. Off by default. */
+  launcherSync: boolean;
 }
 
 /** One skill of a tag's auto-assign rule set. */
@@ -84,6 +86,31 @@ export interface TagSkillRule {
    * "its own requirement"; `listTags` always fills it in.
    */
   group?: number;
+}
+
+/** Where the tag → EVE launcher launch-group sync stands. */
+export interface LauncherSyncStatus {
+  /** False on Linux, where the feature does not exist. */
+  supported: boolean;
+  /** macOS: a sync may show a Keychain dialog, so only tag changes and "Sync now" start one. */
+  promptsToUnlock: boolean;
+  /** Whether the launcher's data was found on this computer. */
+  installed: boolean;
+  enabled: boolean;
+  /** False on the dev database, where only "Sync now" writes. */
+  automatic: boolean;
+  /** Tags picked for syncing on the Tags page. */
+  selectedTags: number;
+  state: 'off' | 'synced' | 'pending' | 'waiting-for-launcher' | 'error';
+  error: string | null;
+  lastSync: {
+    at: string;
+    groups: number;
+    /** Characters placed, counted once per group. */
+    members: number;
+    /** Characters left out because their account is already used in that group. */
+    sameAccount: number;
+  } | null;
 }
 
 export interface SkillQueueEntry {

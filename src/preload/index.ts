@@ -110,6 +110,7 @@ const api: McoApi = {
     setSkillRules: call(IpcChannel.tagsSetSkillRules),
     setFitRule: call(IpcChannel.tagsSetFitRule),
     reorder: call(IpcChannel.tagsReorder),
+    setLauncherSync: call(IpcChannel.tagsSetLauncherSync),
   },
   sde: {
     status: call(IpcChannel.sdeStatus),
@@ -224,6 +225,11 @@ const api: McoApi = {
     useBridge: call(IpcChannel.bridgeUseBridge),
     useSso: call(IpcChannel.bridgeUseSso),
     forgetSsoLogins: call(IpcChannel.bridgeForgetSsoLogins),
+  },
+  launcher: {
+    status: call(IpcChannel.launcherStatus),
+    setEnabled: call(IpcChannel.launcherSetEnabled),
+    syncNow: call(IpcChannel.launcherSyncNow),
   },
 };
 
