@@ -161,7 +161,7 @@ The single-character sheet, assembled by `services/characterDetail.ts`:
   skill group, plotting *completion* — trained SP over what the group holds with
   every published skill at V (`SkillGroupSp`) — rather than raw SP, so the shape is
   comparable between a 5M SP alt and a 200M SP main. The tooltip carries the SP
-  behind the percentage.
+  behind the percentage, and a group at 100% gets a gold dot.
 - Toolbar **status squares** (Fatigue / Jump Clone / Training): traffic-light
   red/green pills answering "can this character act right now" — a deliberate
   exception to the in-game color convention used elsewhere. Training is green when
