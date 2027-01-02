@@ -4,6 +4,9 @@ import * as am5radar from '@amcharts/amcharts5/radar';
 import type { SkillGroupSp } from '@shared/types';
 import { useAmChart } from './useAmChart';
 
+/** Bullet fill for a fully trained group; the same gold in every theme. */
+const COMPLETE_COLOR = 0xffd700;
+
 interface RadarDatum {
   /** Skill-group name — the circular-axis category. */
   group: string;
@@ -21,7 +24,7 @@ interface RadarDatum {
  * Completion (not raw SP) keeps the shape comparable between a 5M SP alt and a
  * 200M SP main, and the axis is pinned to 0–100 so the web is comparable
  * between characters too. A single thin line connects the per-group values with
- * a small circular bullet at each spoke; the hover tooltip carries the SP behind
+ * a small circular bullet at each spoke, gold where the group is at 100%; the hover tooltip carries the SP behind
  * the percentage. Lifecycle, theming (palette + Animated theme, skipped under
  * reduced motion) and disposal come from useAmChart.
  */
@@ -107,17 +110,19 @@ export default function SkillGroupRadarChart({ groups }: { groups: SkillGroupSp[
     );
     series.strokes.template.setAll({ strokeWidth: 1, stroke: am5.color(palette.accent) });
 
-    // Small circular bullet at every group intersection.
-    series.bullets.push(() =>
-      am5.Bullet.new(root, {
+    // Small circular bullet at every group intersection, gold once the group is
+    // fully trained (a 99.96% group, shown rounded as 100.0%, is not).
+    series.bullets.push((_root, _series, dataItem) => {
+      const { percent } = dataItem.dataContext as RadarDatum;
+      return am5.Bullet.new(root, {
         sprite: am5.Circle.new(root, {
           radius: 3,
-          fill: am5.color(palette.accent),
+          fill: am5.color(percent >= 100 ? COMPLETE_COLOR : palette.accent),
           stroke: am5.color(palette.border),
           strokeWidth: 1,
         }),
-      }),
-    );
+      });
+    });
 
     series.data.setAll(data);
 
